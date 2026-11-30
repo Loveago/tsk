@@ -8,7 +8,7 @@ import { handleRouteError, apiError } from "@/lib/api-helpers";
 export async function GET() {
   try {
     await requireAdmin();
-    const [profiles, packages, settings] = await Promise.all([
+    const [profiles, packages, settings, promoActiveRow, promoProfileIdRow] = await Promise.all([
       prisma.pricingProfile.findMany({
         orderBy: { createdAt: "asc" },
         include: {
@@ -22,6 +22,8 @@ export async function GET() {
       prisma.systemSetting.findMany({
         where: { key: { startsWith: "pricing_profile_network_rates:" } },
       }),
+      prisma.systemSetting.findUnique({ where: { key: "promo_pricing_active" } }),
+      prisma.systemSetting.findUnique({ where: { key: "promo_pricing_profile_id" } }),
     ]);
 
     const settingsMap = new Map(settings.map((s) => [s.key, s.value]));
@@ -86,6 +88,10 @@ export async function GET() {
       profiles: enrichedProfiles,
       packages,
       networks: ["MTN", "TELECEL", "AIRTELTIGO", "AIRTELTIGO_BIGTIME"],
+      promoPricing: {
+        active: promoActiveRow?.value === "true",
+        profileId: promoProfileIdRow?.value || null,
+      },
     });
   } catch (err) {
     return handleRouteError(err);
@@ -138,6 +144,14 @@ export async function POST(request: NextRequest) {
           key: `pricing_profile_network_rates:${profile.id}`,
           value: JSON.stringify(input.networkTiers),
         },
+      });
+    }
+
+    if (body.isPromo === true) {
+      await prisma.systemSetting.upsert({
+        where: { key: "promo_pricing_profile_id" },
+        update: { value: profile.id },
+        create: { key: "promo_pricing_profile_id", value: profile.id },
       });
     }
 

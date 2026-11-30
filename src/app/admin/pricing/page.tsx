@@ -23,6 +23,7 @@ import {
   Check,
   Power,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 
 interface AdminPackage {
@@ -89,6 +90,11 @@ export default function AdminPricingPage() {
   const [packagePriceInput, setPackagePriceInput] = React.useState("");
   const [savingPackagePrice, setSavingPackagePrice] = React.useState(false);
   const [togglingProfileId, setTogglingProfileId] = React.useState<string | null>(null);
+  const [promoPricing, setPromoPricing] = React.useState<{
+    active: boolean;
+    profileId: string | null;
+  }>({ active: false, profileId: null });
+  const [togglingPromo, setTogglingPromo] = React.useState(false);
 
   // Per-profile selected network tab preview in cards
   const [profilePreviewNetwork, setProfilePreviewNetwork] = React.useState<Record<string, string>>({});
@@ -133,6 +139,9 @@ export default function AdminPricingPage() {
 
       setProfiles(pricingJson.profiles ?? []);
       setPackages(packagesJson.packages ?? []);
+      if (pricingJson.promoPricing) {
+        setPromoPricing(pricingJson.promoPricing);
+      }
     } catch {
       toast("Failed to load pricing data", "error");
     } finally {
@@ -248,6 +257,75 @@ export default function AdminPricingPage() {
     });
   }, [packages, activeNetworkFilter]);
 
+  const promoProfile = React.useMemo(
+    () => profiles.find((p) => p.id === promoPricing.profileId) ?? null,
+    [profiles, promoPricing.profileId]
+  );
+
+  const handleSetupPromo = async () => {
+    setTogglingPromo(true);
+    try {
+      const res = await fetch("/api/admin/pricing/promo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ createDefaultPromo: true }),
+      });
+      const json = await res.json();
+      if (!res.ok) return toast(json.error ?? "Failed to create promo profile", "error");
+      toast("Promo Pricing profile created! Set your promo prices, then click Activate Promo.", "success");
+      await load();
+    } catch {
+      toast("Failed to setup promo pricing", "error");
+    } finally {
+      setTogglingPromo(false);
+    }
+  };
+
+  const handleTogglePromo = async () => {
+    setTogglingPromo(true);
+    try {
+      const nextActive = !promoPricing.active;
+      const res = await fetch("/api/admin/pricing/promo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: nextActive }),
+      });
+      const json = await res.json();
+      if (!res.ok) return toast(json.error ?? "Failed to update promo pricing", "error");
+      setPromoPricing({ active: Boolean(json.active), profileId: json.profileId });
+      toast(
+        json.active
+          ? "Promo Pricing ACTIVATED! Everyone on the website now gets the promo prices."
+          : "Promo Pricing DEACTIVATED! All users have returned to their previous pricing profiles.",
+        "success"
+      );
+      await load();
+    } catch {
+      toast("Failed to toggle promo pricing", "error");
+    } finally {
+      setTogglingPromo(false);
+    }
+  };
+
+  const handleSetAsPromo = async (profileId: string, name: string) => {
+    setTogglingPromo(true);
+    try {
+      const res = await fetch("/api/admin/pricing/promo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profileId }),
+      });
+      const json = await res.json();
+      if (!res.ok) return toast(json.error ?? "Failed to set promo profile", "error");
+      setPromoPricing({ active: Boolean(json.active), profileId: json.profileId });
+      toast(`"${name}" is now set as the Promo Pricing profile.`, "success");
+    } catch {
+      toast("Failed to set promo profile", "error");
+    } finally {
+      setTogglingPromo(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -269,6 +347,103 @@ export default function AdminPricingPage() {
           </div>
         }
       />
+
+      {/* Site-Wide Promo Pricing Control Card */}
+      <div
+        className={`rounded-2xl border p-4 shadow-sm transition-colors ${
+          promoPricing.active
+            ? "border-emerald-300 bg-emerald-50/70 dark:border-emerald-500/30 dark:bg-emerald-950/30"
+            : "border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#0d1526]"
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
+                promoPricing.active
+                  ? "bg-emerald-600 text-white"
+                  : "bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+              }`}
+            >
+              <Sparkles className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  Site-Wide Promo Pricing
+                </h3>
+                {promoPricing.active ? (
+                  <span className="inline-flex items-center rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
+                    Active
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300 uppercase tracking-wider">
+                    Inactive
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                {promoProfile
+                  ? promoPricing.active
+                    ? `Everyone on the website is currently using "${promoProfile.name}". Deactivating restores every user's previous pricing profile automatically.`
+                    : `Profile "${promoProfile.name}" is ready. Edit its prices and click Activate Promo to apply it to everyone on the site.`
+                  : "Create a Promo Pricing profile to set temporary site-wide promo rates that override all user pricing when activated."}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!promoProfile ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={togglingPromo}
+                onClick={handleSetupPromo}
+                className="gap-1.5"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>{togglingPromo ? "Creating..." : "Setup Promo Pricing"}</span>
+              </Button>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingProfile(promoProfile);
+                    setProfileDialogOpen(true);
+                  }}
+                  className="gap-1.5"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  <span>Edit Promo Prices</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={togglingPromo}
+                  onClick={handleTogglePromo}
+                  className={
+                    promoPricing.active
+                      ? "gap-1.5 bg-rose-600 hover:bg-rose-700 text-white"
+                      : "gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                  }
+                >
+                  <Power className="h-3.5 w-3.5" />
+                  <span>
+                    {togglingPromo
+                      ? "Updating..."
+                      : promoPricing.active
+                      ? "Deactivate Promo"
+                      : "Activate Promo"}
+                  </span>
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
 
       {/* 3 Networks Distinct Rates Banner Cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -627,6 +802,18 @@ export default function AdminPricingPage() {
                                 <Star className="h-3 w-3" /> Default
                               </span>
                             )}
+                            {promoPricing.profileId === p.id && (
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  promoPricing.active
+                                    ? "bg-emerald-600 text-white"
+                                    : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                                }`}
+                              >
+                                <Sparkles className="h-3 w-3" />
+                                {promoPricing.active ? "Promo Active" : "Promo Profile"}
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
                             <span>{p.type}</span>
@@ -645,6 +832,19 @@ export default function AdminPricingPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
+                          {promoPricing.profileId !== p.id && !p.isDefault && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={togglingPromo}
+                              onClick={() => handleSetAsPromo(p.id, p.name)}
+                              title="Designate this profile as the Promo Pricing profile"
+                              className="text-xs gap-1 text-amber-700 border-amber-200 hover:bg-amber-50 dark:text-amber-300 dark:border-amber-800/50"
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                              <span className="hidden sm:inline">Set Promo</span>
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"

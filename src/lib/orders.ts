@@ -122,6 +122,17 @@ export async function getPricingForProfile(
   return tier ? tier.priceGHS : null;
 }
 
+export async function getActivePromoProfile() {
+  const [activeRow, idRow] = await Promise.all([
+    prisma.systemSetting.findUnique({ where: { key: "promo_pricing_active" } }),
+    prisma.systemSetting.findUnique({ where: { key: "promo_pricing_profile_id" } }),
+  ]);
+  if (activeRow?.value !== "true" || !idRow?.value) return null;
+  const promo = await prisma.pricingProfile.findUnique({ where: { id: idRow.value } });
+  if (!promo || !promo.active) return null;
+  return promo;
+}
+
 export async function getDefaultProfileId(): Promise<string | null> {
   const profile = await prisma.pricingProfile.findFirst({
     where: { isDefault: true },
@@ -131,8 +142,14 @@ export async function getDefaultProfileId(): Promise<string | null> {
 }
 
 export async function getUserAssignedPricingProfile(
-  userIdOrUser: string | { id?: string; role?: string; pricingProfileId?: string | null }
+  userIdOrUser: string | { id?: string; role?: string; pricingProfileId?: string | null },
+  options: { skipPromo?: boolean } = {}
 ) {
+  if (!options.skipPromo) {
+    const promo = await getActivePromoProfile();
+    if (promo) return promo;
+  }
+
   let role: string | undefined;
   let profileId: string | null | undefined;
 
@@ -218,6 +235,15 @@ export async function resolveUserWholesalePrice(
   if (profile) {
     const price = await getPricingForProfile(profile.id, pkg.gbAmount, pkg.network);
     if (price != null && price > 0) return price;
+  }
+  // If promo is active and didn't define this tier, fall back to user's own assigned profile
+  const promo = await getActivePromoProfile();
+  if (promo && profile?.id === promo.id) {
+    const originalProfile = await getUserAssignedPricingProfile(userIdOrUser, { skipPromo: true });
+    if (originalProfile && originalProfile.active && originalProfile.id !== promo.id) {
+      const origPrice = await getPricingForProfile(originalProfile.id, pkg.gbAmount, pkg.network);
+      if (origPrice != null && origPrice > 0) return origPrice;
+    }
   }
   // Check default profile fallback if user's profile didn't specify this tier
   const defaultProfileId = await getDefaultProfileId();
