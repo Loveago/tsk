@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { validateMtnOrderRecipient } from "./mtn-verification";
 import {
   verifyTransaction,
+  listRecentSuccessfulTransactions,
   PAYSTACK_CURRENCY,
   PAYSTACK_FEE_PERCENT,
   createPaystackRefund,
@@ -1222,8 +1223,41 @@ export async function reconcileUnsettledStorefrontOrders(hoursBack = 48): Promis
 
   let settledCount = 0;
   const results: Array<{ reference: string; settled: boolean; reason?: string }> = [];
+  const checkedRefs = new Set<string>();
+
+  // 1. Fast sweep: list last 100 successful Paystack transactions and settle any matching unsettled StorefrontOrders
+  try {
+    const recentPaid = await listRecentSuccessfulTransactions(100);
+    const paidSfRefs = recentPaid
+      .map((t) => t.reference)
+      .filter((r) => Boolean(r) && isStorefrontReference(r));
+
+    if (paidSfRefs.length > 0) {
+      const missedOrders = await prisma.storefrontOrder.findMany({
+        where: {
+          paymentReference: { in: paidSfRefs },
+          underlyingOrderId: null,
+        },
+        select: { paymentReference: true },
+      });
+
+      for (const item of missedOrders) {
+        checkedRefs.add(item.paymentReference);
+        const res = await verifyAndSettleStorefrontOrder(item.paymentReference);
+        if (res.settled && !res.alreadySettled) settledCount++;
+        results.push({
+          reference: item.paymentReference,
+          settled: res.settled,
+          reason: res.reason,
+        });
+      }
+    }
+  } catch {
+    // Non-fatal; fallback loop below still runs
+  }
 
   for (const item of unsettled) {
+    if (checkedRefs.has(item.paymentReference)) continue;
     const res = await verifyAndSettleStorefrontOrder(item.paymentReference);
     if (res.settled && !res.alreadySettled) {
       settledCount++;

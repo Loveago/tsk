@@ -123,6 +123,15 @@ export async function verifyTransaction(reference: string): Promise<PaystackVeri
   );
 }
 
+export async function listRecentSuccessfulTransactions(
+  perPage = 100
+): Promise<PaystackVerification[]> {
+  return paystackRequest<PaystackVerification[]>(
+    "GET",
+    `/transaction?status=success&perPage=${Math.min(100, Math.max(1, perPage))}`
+  );
+}
+
 /**
  * Webhook authenticity: HMAC SHA512 of the raw request body with the secret
  * key, compared (timing-safe) against the x-paystack-signature header.
