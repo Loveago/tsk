@@ -8,7 +8,7 @@ import { handleRouteError, apiError } from "@/lib/api-helpers";
 export async function GET() {
   try {
     await requireAdmin();
-    const [profiles, packages, settings, promoActiveRow, promoProfileIdRow] = await Promise.all([
+    const [profiles, packages, settings, promoActiveRow, promoProfileIdRow, promoExcludedRow] = await Promise.all([
       prisma.pricingProfile.findMany({
         orderBy: { createdAt: "asc" },
         include: {
@@ -24,7 +24,27 @@ export async function GET() {
       }),
       prisma.systemSetting.findUnique({ where: { key: "promo_pricing_active" } }),
       prisma.systemSetting.findUnique({ where: { key: "promo_pricing_profile_id" } }),
+      prisma.systemSetting.findUnique({ where: { key: "promo_pricing_excluded_user_ids" } }),
     ]);
+
+    let excludedUserIds: string[] = [];
+    if (promoExcludedRow?.value) {
+      try {
+        const parsed = JSON.parse(promoExcludedRow.value);
+        if (Array.isArray(parsed)) {
+          excludedUserIds = parsed.map((id) => String(id).trim()).filter(Boolean);
+        }
+      } catch {
+        excludedUserIds = [];
+      }
+    }
+    const excludedUsers = excludedUserIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: excludedUserIds } },
+          select: { id: true, name: true, email: true, phone: true, role: true },
+          orderBy: { name: "asc" },
+        })
+      : [];
 
     const settingsMap = new Map(settings.map((s) => [s.key, s.value]));
 
@@ -91,6 +111,8 @@ export async function GET() {
       promoPricing: {
         active: promoActiveRow?.value === "true",
         profileId: promoProfileIdRow?.value || null,
+        excludedUserIds,
+        excludedUsers,
       },
     });
   } catch (err) {

@@ -24,6 +24,9 @@ import {
   Power,
   RefreshCw,
   Sparkles,
+  Users,
+  Search,
+  X,
 } from "lucide-react";
 
 interface AdminPackage {
@@ -93,8 +96,23 @@ export default function AdminPricingPage() {
   const [promoPricing, setPromoPricing] = React.useState<{
     active: boolean;
     profileId: string | null;
-  }>({ active: false, profileId: null });
+    excludedUserIds: string[];
+    excludedUsers: Array<{
+      id: string;
+      name: string | null;
+      email: string;
+      phone: string | null;
+      role: string;
+    }>;
+  }>({ active: false, profileId: null, excludedUserIds: [], excludedUsers: [] });
   const [togglingPromo, setTogglingPromo] = React.useState(false);
+  const [excludeDialogOpen, setExcludeDialogOpen] = React.useState(false);
+  const [userSearchQuery, setUserSearchQuery] = React.useState("");
+  const [userSearchResults, setUserSearchResults] = React.useState<
+    Array<{ id: string; name: string | null; email: string; phone: string | null; role: string }>
+  >([]);
+  const [searchingUsers, setSearchingUsers] = React.useState(false);
+  const [updatingExclusion, setUpdatingExclusion] = React.useState(false);
 
   // Per-profile selected network tab preview in cards
   const [profilePreviewNetwork, setProfilePreviewNetwork] = React.useState<Record<string, string>>({});
@@ -292,7 +310,12 @@ export default function AdminPricingPage() {
       });
       const json = await res.json();
       if (!res.ok) return toast(json.error ?? "Failed to update promo pricing", "error");
-      setPromoPricing({ active: Boolean(json.active), profileId: json.profileId });
+      setPromoPricing({
+        active: Boolean(json.active),
+        profileId: json.profileId,
+        excludedUserIds: json.excludedUserIds ?? [],
+        excludedUsers: json.excludedUsers ?? [],
+      });
       toast(
         json.active
           ? "Promo Pricing ACTIVATED! Everyone on the website now gets the promo prices."
@@ -317,12 +340,86 @@ export default function AdminPricingPage() {
       });
       const json = await res.json();
       if (!res.ok) return toast(json.error ?? "Failed to set promo profile", "error");
-      setPromoPricing({ active: Boolean(json.active), profileId: json.profileId });
+      setPromoPricing({
+        active: Boolean(json.active),
+        profileId: json.profileId,
+        excludedUserIds: json.excludedUserIds ?? [],
+        excludedUsers: json.excludedUsers ?? [],
+      });
       toast(`"${name}" is now set as the Promo Pricing profile.`, "success");
     } catch {
       toast("Failed to set promo profile", "error");
     } finally {
       setTogglingPromo(false);
+    }
+  };
+
+  const searchUsersForExclusion = React.useCallback(async (q: string) => {
+    setSearchingUsers(true);
+    try {
+      const res = await fetch(`/api/admin/pricing/promo?search=${encodeURIComponent(q.trim())}`);
+      const json = await res.json();
+      if (res.ok) setUserSearchResults(json.users ?? []);
+    } catch {
+      // ignore
+    } finally {
+      setSearchingUsers(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!excludeDialogOpen) return;
+    const t = setTimeout(() => {
+      searchUsersForExclusion(userSearchQuery);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [excludeDialogOpen, userSearchQuery, searchUsersForExclusion]);
+
+  const handleAddExcludedUser = async (userId: string) => {
+    setUpdatingExclusion(true);
+    try {
+      const res = await fetch("/api/admin/pricing/promo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ addExcludedUserId: userId }),
+      });
+      const json = await res.json();
+      if (!res.ok) return toast(json.error ?? "Failed to exclude user", "error");
+      setPromoPricing({
+        active: Boolean(json.active),
+        profileId: json.profileId,
+        excludedUserIds: json.excludedUserIds ?? [],
+        excludedUsers: json.excludedUsers ?? [],
+      });
+      toast("User excluded from promo pricing.", "success");
+    } catch {
+      toast("Failed to exclude user", "error");
+    } finally {
+      setUpdatingExclusion(false);
+    }
+  };
+
+  const handleRemoveExcludedUser = async (userId: string) => {
+    setUpdatingExclusion(true);
+    try {
+      const res = await fetch("/api/admin/pricing/promo", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ removeExcludedUserId: userId }),
+      });
+      const json = await res.json();
+      if (!res.ok) return toast(json.error ?? "Failed to remove exclusion", "error");
+      setPromoPricing({
+        active: Boolean(json.active),
+        profileId: json.profileId,
+        excludedUserIds: json.excludedUserIds ?? [],
+        excludedUsers: json.excludedUsers ?? [],
+      });
+      toast("User removed from exclusion list.", "success");
+    } catch {
+      toast("Failed to remove exclusion", "error");
+    } finally {
+      setUpdatingExclusion(false);
     }
   };
 
@@ -406,6 +503,16 @@ export default function AdminPricingPage() {
               </Button>
             ) : (
               <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setExcludeDialogOpen(true)}
+                  className="gap-1.5"
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  <span>Excluded Users ({promoPricing.excludedUsers.length})</span>
+                </Button>
                 <Button
                   type="button"
                   size="sm"
@@ -578,7 +685,9 @@ export default function AdminPricingPage() {
 
                       const isDiff = rates.length > 1 && new Set(rates).size > 1;
 
-                      return (
+                    
+
+  return (
                         <tr key={gb} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                           <td className="px-4 py-3.5 font-bold text-slate-900 dark:text-white">
                             {gb} GB
@@ -711,7 +820,9 @@ export default function AdminPricingPage() {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {filteredPackages.map((pkg) => {
                       const netMeta = NETWORKS.find((n) => n.id === pkg.network);
-                      return (
+                    
+
+  return (
                         <tr key={pkg.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50">
                           <td className="px-4 py-3 font-medium text-slate-900 dark:text-white">
                             {pkg.name}
@@ -787,7 +898,9 @@ export default function AdminPricingPage() {
                 const curNet = profilePreviewNetwork[p.id] || "MTN";
                 const netTiers = p.networkTiers?.[curNet] ?? p.tiers ?? [];
 
-                return (
+              
+
+  return (
                   <div
                     key={p.id}
                     className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 shadow-sm flex flex-col justify-between"
@@ -894,7 +1007,9 @@ export default function AdminPricingPage() {
                           {NETWORKS.map((n) => {
                             const isSelected = curNet === n.id;
                             const count = (p.networkTiers?.[n.id] || []).length;
-                            return (
+                          
+
+  return (
                               <button
                                 key={n.id}
                                 type="button"
@@ -990,6 +1105,121 @@ export default function AdminPricingPage() {
             </Button>
             <Button onClick={savePackagePrice} disabled={savingPackagePrice}>
               {savingPackagePrice && <Spinner className="mr-1.5" />} Save Price
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
+      {/* Exclude Users from Promo Pricing Dialog */}
+      <Dialog
+        open={excludeDialogOpen}
+        onClose={() => !updatingExclusion && setExcludeDialogOpen(false)}
+        title="Exclude Users from Promo Pricing"
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-slate-500 dark:text-slate-400">
+            Users added here will keep their own assigned pricing profile even while Promo Pricing is active.
+          </p>
+
+          <div className="space-y-2">
+            <Label>Search Users to Exclude</Label>
+            <div className="relative">
+              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input
+                type="text"
+                value={userSearchQuery}
+                onChange={(e) => setUserSearchQuery(e.target.value)}
+                placeholder="Search by name, email, or phone..."
+                className="pl-8 text-xs"
+              />
+            </div>
+
+            <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/5">
+              {searchingUsers ? (
+                <div className="p-3 text-center text-slate-500">Searching users...</div>
+              ) : userSearchResults.length === 0 ? (
+                <div className="p-3 text-center text-slate-500">No matching users found.</div>
+              ) : (
+                userSearchResults.map((u) => {
+                  const isExcluded = promoPricing.excludedUserIds.includes(u.id);
+                  return (
+                    <div
+                      key={u.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 dark:text-white truncate">
+                          {u.name || u.email}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {u.email} {u.phone ? `• ${u.phone}` : ""} ({u.role})
+                        </p>
+                      </div>
+                      {isExcluded ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingExclusion}
+                          onClick={() => handleRemoveExcludedUser(u.id)}
+                          className="h-7 px-2 text-[11px] text-rose-600 border-rose-200"
+                        >
+                          Remove
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={updatingExclusion}
+                          onClick={() => handleAddExcludedUser(u.id)}
+                          className="h-7 px-2 text-[11px]"
+                        >
+                          Exclude
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/10">
+            <Label>Currently Excluded ({promoPricing.excludedUsers.length})</Label>
+            {promoPricing.excludedUsers.length === 0 ? (
+              <p className="text-slate-500">No users excluded. Promo pricing applies to everyone.</p>
+            ) : (
+              <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5">
+                {promoPricing.excludedUsers.map((u) => (
+                  <span
+                    key={u.id}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-800 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                  >
+                    <span>{u.name || u.email}</span>
+                    <button
+                      type="button"
+                      disabled={updatingExclusion}
+                      onClick={() => handleRemoveExcludedUser(u.id)}
+                      className="text-slate-400 hover:text-rose-600"
+                      title="Remove exclusion"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setExcludeDialogOpen(false)}
+            >
+              Done
             </Button>
           </div>
         </div>

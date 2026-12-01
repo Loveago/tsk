@@ -122,6 +122,20 @@ export async function getPricingForProfile(
   return tier ? tier.priceGHS : null;
 }
 
+export async function getPromoExcludedUserIds(): Promise<Set<string>> {
+  try {
+    const row = await prisma.systemSetting.findUnique({
+      where: { key: "promo_pricing_excluded_user_ids" },
+    });
+    if (!row?.value) return new Set();
+    const parsed = JSON.parse(row.value);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.map((id) => String(id).trim()).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
 export async function getActivePromoProfile() {
   const [activeRow, idRow] = await Promise.all([
     prisma.systemSetting.findUnique({ where: { key: "promo_pricing_active" } }),
@@ -145,9 +159,17 @@ export async function getUserAssignedPricingProfile(
   userIdOrUser: string | { id?: string; role?: string; pricingProfileId?: string | null },
   options: { skipPromo?: boolean } = {}
 ) {
+  const targetUserId =
+    typeof userIdOrUser === "string" ? userIdOrUser : userIdOrUser?.id;
+
   if (!options.skipPromo) {
     const promo = await getActivePromoProfile();
-    if (promo) return promo;
+    if (promo) {
+      const excludedIds = await getPromoExcludedUserIds();
+      if (!targetUserId || !excludedIds.has(targetUserId)) {
+        return promo;
+      }
+    }
   }
 
   let role: string | undefined;

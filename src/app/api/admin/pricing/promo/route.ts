@@ -4,6 +4,48 @@ import { requireAdmin } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { handleRouteError, apiError } from "@/lib/api-helpers";
 
+async function readExcludedIds(): Promise<string[]> {
+  const row = await prisma.systemSetting.findUnique({
+    where: { key: "promo_pricing_excluded_user_ids" },
+  });
+  if (!row?.value) return [];
+  try {
+    const parsed = JSON.parse(row.value);
+    return Array.isArray(parsed)
+      ? Array.from(new Set(parsed.map((id) => String(id).trim()).filter(Boolean)))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function GET(request: NextRequest) {
+  try {
+    await requireAdmin();
+    const { searchParams } = new URL(request.url);
+    const search = searchParams.get("search")?.trim() || "";
+
+    const users = await prisma.user.findMany({
+      where: search
+        ? {
+            OR: [
+              { name: { contains: search, mode: "insensitive" } },
+              { email: { contains: search, mode: "insensitive" } },
+              { phone: { contains: search, mode: "insensitive" } },
+            ],
+          }
+        : undefined,
+      select: { id: true, name: true, email: true, phone: true, role: true },
+      orderBy: { name: "asc" },
+      take: 20,
+    });
+
+    return NextResponse.json({ users });
+  } catch (err) {
+    return handleRouteError(err);
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const actor = await requireAdmin();
@@ -118,15 +160,61 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const [activeRow, idRow] = await Promise.all([
+    if (
+      Array.isArray(body.excludedUserIds) ||
+      typeof body.addExcludedUserId === "string" ||
+      typeof body.removeExcludedUserId === "string"
+    ) {
+      let nextIds = await readExcludedIds();
+      if (Array.isArray(body.excludedUserIds)) {
+        nextIds = Array.from(
+          new Set(body.excludedUserIds.map((id: any) => String(id).trim()).filter(Boolean))
+        );
+      }
+      if (typeof body.addExcludedUserId === "string" && body.addExcludedUserId.trim()) {
+        const uid = body.addExcludedUserId.trim();
+        if (!nextIds.includes(uid)) nextIds.push(uid);
+      }
+      if (typeof body.removeExcludedUserId === "string" && body.removeExcludedUserId.trim()) {
+        const uid = body.removeExcludedUserId.trim();
+        nextIds = nextIds.filter((id) => id !== uid);
+      }
+
+      await prisma.systemSetting.upsert({
+        where: { key: "promo_pricing_excluded_user_ids" },
+        update: { value: JSON.stringify(nextIds) },
+        create: { key: "promo_pricing_excluded_user_ids", value: JSON.stringify(nextIds) },
+      });
+
+      await recordAudit({
+        userId: actor.id,
+        actorLabel: actor.email,
+        action: "promo_pricing.update_exclusions",
+        target: "promo_pricing_excluded_user_ids",
+        newValue: JSON.stringify({ excludedCount: nextIds.length, excludedUserIds: nextIds }),
+      });
+    }
+
+    const [activeRow, idRow, excludedUserIds] = await Promise.all([
       prisma.systemSetting.findUnique({ where: { key: "promo_pricing_active" } }),
       prisma.systemSetting.findUnique({ where: { key: "promo_pricing_profile_id" } }),
+      readExcludedIds(),
     ]);
+
+    const excludedUsers = excludedUserIds.length
+      ? await prisma.user.findMany({
+          where: { id: { in: excludedUserIds } },
+          select: { id: true, name: true, email: true, phone: true, role: true },
+          orderBy: { name: "asc" },
+        })
+      : [];
 
     return NextResponse.json({
       ok: true,
       active: activeRow?.value === "true",
       profileId: idRow?.value || null,
+      excludedUserIds,
+      excludedUsers,
     });
   } catch (err) {
     return handleRouteError(err);
