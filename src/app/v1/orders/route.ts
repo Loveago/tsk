@@ -423,7 +423,7 @@ export async function POST(request: NextRequest) {
       // Check if requestedNetwork was derived from the recipient's phone number prefix (e.g. Telecel prefix for 020 number ported to MTN).
       // If the client's automated integration sent the prefix network, but selected an MTN package (or vice versa),
       // allow this ported order to proceed using the selected package's network.
-      const prefixNetwork = detectNetworkNameByPrefix(recipient);
+      const prefixNetwork = detectNetworkNameByPrefix(recipient).toUpperCase();
       const isPortedPrefixMatch = requestedNetwork === prefixNetwork;
 
       if (!isPortedPrefixMatch) {
@@ -496,7 +496,8 @@ export async function POST(request: NextRequest) {
     const mtnCheck = await validateMtnOrderRecipient(
       recipient,
       pkg.network,
-      authContext.userId
+      authContext.userId,
+      { requirePortedVerification: true }
     );
     if (!mtnCheck.allowed) {
       throw new ApiError(

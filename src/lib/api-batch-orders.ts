@@ -186,7 +186,7 @@ export async function validateAndFilterBatchEntries(
         normalizedPhone,
         net,
         user?.id,
-        { recordUnverified: true }
+        { recordUnverified: true, requirePortedVerification: true }
       );
       if (!mtnCheck.allowed) {
         filteredOutEntries.push({

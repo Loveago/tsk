@@ -13,6 +13,7 @@ import { IncomingMomoTable } from "@/components/admin/incoming-momo-table";
 import { ClaimsTable } from "@/components/admin/claims-table";
 import { MomoSettingsCard } from "@/components/admin/momo-settings-card";
 import { ManualCreditDialog } from "@/components/admin/manual-credit-dialog";
+import { AdminWithdrawalsView } from "@/components/admin/admin-withdrawals-view";
 import { Pagination } from "@/components/ui/pagination";
 import {
   Wallet,
@@ -25,6 +26,7 @@ import {
   RefreshCw,
   ArrowLeftRight,
   Search,
+  Banknote,
 } from "lucide-react";
 
 interface Tx {
@@ -38,7 +40,7 @@ interface Tx {
   user: { id: string; name: string; email: string; balance: number };
 }
 
-type BillingTab = "transactions" | "incoming-momo" | "claims" | "settings";
+type BillingTab = "transactions" | "payouts" | "incoming-momo" | "claims" | "settings";
 
 export default function AdminBillingPage() {
   const { toast } = useToast();
@@ -94,6 +96,7 @@ export default function AdminBillingPage() {
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get("tab");
     if (tabParam === "momo" || tabParam === "incoming") setTab("incoming-momo");
+    else if (tabParam === "payouts") setTab("payouts");
     else if (tabParam === "claims") setTab("claims");
     else if (tabParam === "settings") setTab("settings");
   }, []);
@@ -178,6 +181,17 @@ export default function AdminBillingPage() {
           }`}
         >
           <Receipt className="h-4 w-4" /> Transactions
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("payouts")}
+          className={`flex items-center gap-2 pb-3 px-3 transition-colors border-b-2 font-semibold whitespace-nowrap ${
+            tab === "payouts"
+              ? "border-brand-600 text-brand-600 dark:border-brand-400 dark:text-brand-400"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <Banknote className="h-4 w-4" /> Payouts
         </button>
         <button
           type="button"
@@ -392,7 +406,12 @@ export default function AdminBillingPage() {
         </div>
       )}
 
-      {/* Tab 2: Incoming MoMo */}
+      {/* Tab 2: Payouts */}
+      {tab === "payouts" && (
+        <AdminWithdrawalsView />
+      )}
+
+      {/* Tab 3: Incoming MoMo */}
       {tab === "incoming-momo" && (
         <IncomingMomoTable />
       )}

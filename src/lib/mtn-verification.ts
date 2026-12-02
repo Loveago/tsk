@@ -96,7 +96,11 @@ export async function validateMtnOrderRecipient(
   phoneNumber: string,
   network: string,
   userId?: string | null,
-  opts: { throwOnFailure?: boolean; recordUnverified?: boolean } = {}
+  opts: {
+    throwOnFailure?: boolean;
+    recordUnverified?: boolean;
+    requirePortedVerification?: boolean;
+  } = {}
 ): Promise<{ allowed: boolean; isUnverified?: boolean; reason?: string }> {
   const normalized = normalizeGhanaPhoneNumber(phoneNumber);
 
@@ -114,23 +118,29 @@ export async function validateMtnOrderRecipient(
   if (net !== "MTN") {
     return { allowed: true, isUnverified: false };
   }
+  const isPortedMtn = !isMtnPhoneNumber(normalized);
   const verificationEnabled = await isMtnVerificationEnabled();
   let isAccepted = await isMtnNumberAccepted(normalized);
   if (!isAccepted) {
     const clickyfiedSetting = await prisma.systemSetting.findUnique({
       where: { key: "clickyfied_mtn_verification_enabled" },
     });
-    if (clickyfiedSetting?.value === "true") {
+    const shouldCheckClickyfied =
+      clickyfiedSetting?.value === "true" ||
+      (opts.requirePortedVerification && isPortedMtn);
+    if (shouldCheckClickyfied) {
       try {
         const { getProviderRoutingConfig } = await import("./provider-apis/router");
         const { ClickyfiedClient } = await import("./provider-apis/clickyfied");
         const config = await getProviderRoutingConfig();
-        const client = new ClickyfiedClient(config.clickyfied);
-        const res = await client.verifyNumbers([normalized]);
-        const validNorms = new Set(res.validNumbers.map((n) => normalizeGhanaPhoneNumber(n)));
-        if (validNorms.has(normalized)) {
-          await addAcceptedMtnNumber(normalized, "CLICKYFIED_API", "Automated Verification API").catch(() => {});
-          isAccepted = true;
+        if (config.clickyfied.apiKey && (clickyfiedSetting?.value === "true" || config.clickyfied.enabled)) {
+          const client = new ClickyfiedClient(config.clickyfied);
+          const res = await client.verifyNumbers([normalized]);
+          const validNorms = new Set(res.validNumbers.map((n) => normalizeGhanaPhoneNumber(n)));
+          if (validNorms.has(normalized)) {
+            await addAcceptedMtnNumber(normalized, "CLICKYFIED_API", "Automated Verification API").catch(() => {});
+            isAccepted = true;
+          }
         }
       } catch (err) {
         console.error("Clickyfied single number verification error:", err);
@@ -148,7 +158,7 @@ export async function validateMtnOrderRecipient(
     });
   }
 
-  if (verificationEnabled && !isAccepted) {
+  if ((verificationEnabled || (opts.requirePortedVerification && isPortedMtn)) && !isAccepted) {
     const reason =
       "This MTN number has not been verified yet. Please submit the number for verification before purchasing an MTN package.";
     if (opts.throwOnFailure) {

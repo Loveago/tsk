@@ -7,7 +7,7 @@ export const MTN_PREFIXES = ["024", "025", "053", "054", "055", "059"];
 export const TELECEL_PREFIXES = ["020", "050"];
 export const AIRTELTIGO_PREFIXES = ["026", "027", "056", "057"];
 
-export const GHANA_PHONE_REGEX = /^0(24|25|53|54|55|59|20|50|26|27|56|57)\d{7}$/;
+export const GHANA_PHONE_REGEX = /^0(24|25|53|54|55|59|20|50|26|27|56|57|37)\d{7}$/;
 export const MTN_PHONE_REGEX = /^0(24|25|53|54|55|59)\d{7}$/;
 
 /**

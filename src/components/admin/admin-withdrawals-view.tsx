@@ -70,12 +70,23 @@ const NETWORK_BADGES: Record<string, string> = {
   AIRTELTIGO: "bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
 };
 
+const DEFAULT_STATS: WithdrawalStats = {
+  pendingCount: 0,
+  pendingAmountGHS: 0,
+  pendingNetAmountGHS: 0,
+  approvedCount: 0,
+  approvedAmountGHS: 0,
+  approvedNetAmountGHS: 0,
+  rejectedCount: 0,
+  totalFeeCollectedGHS: 0,
+};
+
 export function AdminWithdrawalsView({
-  initialWithdrawals,
-  initialStats,
+  initialWithdrawals = [],
+  initialStats = DEFAULT_STATS,
 }: {
-  initialWithdrawals: WithdrawalItem[];
-  initialStats: WithdrawalStats;
+  initialWithdrawals?: WithdrawalItem[];
+  initialStats?: WithdrawalStats;
 }) {
   const router = useRouter();
   const [withdrawals, setWithdrawals] = React.useState<WithdrawalItem[]>(initialWithdrawals);

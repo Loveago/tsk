@@ -99,8 +99,8 @@ export async function POST(request: NextRequest) {
 
     let network = pkg.network;
     if (input.network && input.network !== pkg.network) {
-      const prefixNetwork = detectNetworkNameByPrefix(input.phoneNumber);
-      const isPortedPrefixMatch = input.network === prefixNetwork;
+      const prefixNetwork = detectNetworkNameByPrefix(input.phoneNumber).toUpperCase();
+      const isPortedPrefixMatch = input.network.toUpperCase() === prefixNetwork;
       if (!isPortedPrefixMatch) {
         return fail(
           request,
@@ -145,7 +145,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Central MTN Number Verification Check (§16, §17)
-    const mtnCheck = await validateMtnOrderRecipient(input.phoneNumber, network, userId);
+    const mtnCheck = await validateMtnOrderRecipient(input.phoneNumber, network, userId, {
+      requirePortedVerification: true,
+    });
     if (!mtnCheck.allowed) {
       if (idemKey) {
         await prisma.idempotencyKey.update({

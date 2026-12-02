@@ -117,7 +117,7 @@ async function executeVerification(
   // If Clickyfied verification is enabled, query Clickyfied for any candidate MTN numbers not yet in local DB
   if (!authContext.isSandbox) {
     const candidateMtn = entries
-      .filter((e) => e.valid && (e.targetNetwork === "MTN" || e.network === "MTN"))
+      .filter((e) => e.valid && (e.targetNetwork === "MTN" || e.network === "MTN" || (!e.targetNetwork && e.network === null)))
       .map((e) => e.normalized);
     const missingFromLocal = candidateMtn.filter((num) => !acceptedSet.has(num));
 
@@ -125,19 +125,24 @@ async function executeVerification(
       const clickyfiedSetting = await prisma.systemSetting.findUnique({
         where: { key: "clickyfied_mtn_verification_enabled" },
       });
-      if (clickyfiedSetting?.value === "true") {
+      const portedMissing = missingFromLocal.filter((num) => !isMtnPhoneNumber(num));
+      const numbersToQuery =
+        clickyfiedSetting?.value === "true" ? missingFromLocal : portedMissing;
+      if (numbersToQuery.length > 0) {
         try {
           const { getProviderRoutingConfig } = await import("@/lib/provider-apis/router");
           const { ClickyfiedClient } = await import("@/lib/provider-apis/clickyfied");
           const { addAcceptedMtnNumber } = await import("@/lib/mtn-verification");
           const config = await getProviderRoutingConfig();
-          const client = new ClickyfiedClient(config.clickyfied);
-          const res = await client.verifyNumbers(missingFromLocal);
-          const validNorms = new Set(res.validNumbers.map((n) => normalizeGhanaPhoneNumber(n)));
-          for (const num of missingFromLocal) {
-            if (validNorms.has(num)) {
-              await addAcceptedMtnNumber(num, "CLICKYFIED_API", "Automated Verification API").catch(() => {});
-              acceptedSet.add(num);
+          if (config.clickyfied.apiKey && (clickyfiedSetting?.value === "true" || config.clickyfied.enabled)) {
+            const client = new ClickyfiedClient(config.clickyfied);
+            const res = await client.verifyNumbers(numbersToQuery);
+            const validNorms = new Set(res.validNumbers.map((n) => normalizeGhanaPhoneNumber(n)));
+            for (const num of numbersToQuery) {
+              if (validNorms.has(num)) {
+                await addAcceptedMtnNumber(num, "CLICKYFIED_API", "Automated Verification API").catch(() => {});
+                acceptedSet.add(num);
+              }
             }
           }
         } catch (err) {

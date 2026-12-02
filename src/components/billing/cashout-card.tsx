@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   RefreshCw,
@@ -32,6 +33,7 @@ export function CashoutCard({ onSuccess }: { onSuccess?: () => void }) {
   const [amount, setAmount] = React.useState("");
   const [minAmount, setMinAmount] = React.useState(1);
   const [maxAmount, setMaxAmount] = React.useState(5000);
+  const [allowedCashout, setAllowedCashout] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
 
   const [activeRequest, setActiveRequest] = React.useState<CashoutRow | null>(null);
@@ -112,6 +114,10 @@ export function CashoutCard({ onSuccess }: { onSuccess?: () => void }) {
 
   const handleInitiate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!allowedCashout) {
+      toast("Please dial *170# to allow Cash-Out on your MoMo number and tick the confirmation box first.", "error");
+      return;
+    }
     if (!phone.trim() || !amount.trim()) {
       toast("Enter your MoMo number and deposit amount.", "error");
       return;
@@ -200,12 +206,23 @@ export function CashoutCard({ onSuccess }: { onSuccess?: () => void }) {
               <Smartphone className="h-4 w-4 text-brand-600" />
               <span>Cash-Out MoMo Deposit</span>
             </h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              1. Dial <strong className="font-mono">*170#</strong> on your phone and select{" "}
-              <strong>Allow Cash Out</strong>.<br />
-              2. Enter your MoMo number and amount below, then click the button to receive the
-              Cash-Out prompt.
-            </p>
+            <div className="mt-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900 dark:text-amber-300">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>Important: Allow Cash Out Before Continuing</span>
+              </div>
+              <p className="leading-relaxed">
+                Before you submit, dial{" "}
+                <strong className="rounded bg-amber-200/70 px-1.5 py-0.5 font-mono text-amber-950 dark:bg-amber-500/20 dark:text-amber-100">
+                  *170#
+                </strong>{" "}
+                on your MoMo phone and select <strong>Allow Cash Out</strong>.{" "}
+                <span className="font-semibold underline decoration-amber-500/70">
+                  Do not proceed without enabling Allow Cash Out
+                </span>{" "}
+                — otherwise the Cash-Out prompt will fail and cause issues.
+              </p>
+            </div>
           </div>
 
           <form onSubmit={handleInitiate} className="space-y-3">
@@ -236,7 +253,26 @@ export function CashoutCard({ onSuccess }: { onSuccess?: () => void }) {
               />
             </div>
 
-            <Button type="submit" disabled={submitting} className="w-full">
+            <label
+              className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs cursor-pointer transition-colors ${
+                allowedCashout
+                  ? "border-emerald-400 bg-emerald-50 text-emerald-950 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-200"
+                  : "border-amber-300 bg-amber-50/70 text-amber-950 hover:bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/5 dark:text-amber-200"
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={allowedCashout}
+                onChange={(e) => setAllowedCashout(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-400 text-brand-600 focus:ring-brand-500"
+              />
+              <span className="leading-snug font-medium">
+                I have dialed <strong className="font-mono">*170#</strong> and enabled{" "}
+                <strong>Allow Cash Out</strong> on this MoMo number.
+              </span>
+            </label>
+
+            <Button type="submit" disabled={submitting || !allowedCashout} className="w-full">
               {submitting
                 ? "Queuing Cash-Out..."
                 : "I Have Allowed Cash-Out — Request Deposit"}
