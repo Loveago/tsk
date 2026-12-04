@@ -30,9 +30,24 @@ export async function POST(request: NextRequest) {
     authContext = await validateApiAuth(request, { requiredScope: "webhooks:manage" });
     requestId = authContext.requestId;
 
-    const webhook = await prisma.apiWebhook.findUnique({
-      where: { userId: authContext.userId },
-    });
+    const body = await request.json().catch(() => ({}));
+    const webhookId = typeof body?.webhookId === "string" ? body.webhookId.trim() : null;
+
+    const webhook = webhookId
+      ? await prisma.apiWebhook.findFirst({
+          where: { id: webhookId, userId: authContext.userId },
+        })
+      : (await prisma.apiWebhook.findFirst({
+          where: {
+            userId: authContext.userId,
+            OR: [{ credentialId: authContext.credentialId }, { credentialId: null }],
+          },
+          orderBy: { createdAt: "asc" },
+        })) ??
+        (await prisma.apiWebhook.findFirst({
+          where: { userId: authContext.userId },
+          orderBy: { createdAt: "asc" },
+        }));
 
     if (!webhook || !webhook.url) {
       throw new ApiError(

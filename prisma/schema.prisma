@@ -38,7 +38,7 @@ model User {
   storefrontWithdrawals StorefrontWithdrawal[]
   apiApplication ApiApplication?
   apiCredentials ApiCredential[]
-  apiWebhook     ApiWebhook?
+  apiWebhooks    ApiWebhook[]
   sendClaims     SendClaim[]
   cashoutRequests CashoutRequest[]
   signupCodeUsage SignupCodeUsage?
@@ -624,6 +624,7 @@ model ApiCredential {
 
   orders          Order[]
   logs            ApiRequestLog[]
+  webhooks        ApiWebhook[]
 
   @@index([userId])
   @@index([keyHash])
@@ -631,19 +632,23 @@ model ApiCredential {
 }
 
 model ApiWebhook {
-  id          String               @id @default(cuid())
-  userId      String               @unique
-  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  url         String
-  secret      String               // Used for HMAC SHA-256 signatures
-  events      String               @default("order.created,order.processing,order.completed,order.failed,order.cancelled")
-  active      Boolean              @default(true)
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @updatedAt
+  id           String               @id @default(cuid())
+  userId       String
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialId String?
+  credential   ApiCredential?       @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  name         String?
+  url          String
+  secret       String               // Used for HMAC SHA-256 signatures
+  events       String               @default("order.created,order.processing,order.completed,order.failed,order.cancelled")
+  active       Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
 
-  deliveries  ApiWebhookDelivery[]
+  deliveries   ApiWebhookDelivery[]
 
   @@index([userId])
+  @@index([credentialId])
 }
 
 model ApiWebhookDelivery {

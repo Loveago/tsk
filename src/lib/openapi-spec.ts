@@ -205,6 +205,11 @@ export const openApiSpec = {
         type: "object",
         required: ["url"],
         properties: {
+          id: { type: "string", description: "Existing webhook ID to update (omit to create or upsert)" },
+          name: { type: "string", example: "Website A", description: "Optional label for this webhook" },
+          credentialId: { type: "string", nullable: true, description: "Optional API key ID to scope deliveries only to orders placed with that key (null = all keys)" },
+          scopeToKey: { type: "boolean", default: false, description: "If true, automatically scopes this webhook to the API key used in the request" },
+          createNew: { type: "boolean", default: false, description: "If true, always creates a new webhook instead of updating an existing one (up to 10 per account)" },
           url: { type: "string", example: "https://your-domain.com/webhooks/tskconnect" },
           events: {
             type: "array",
@@ -852,25 +857,38 @@ export const openApiSpec = {
     },
     "/webhooks": {
       get: {
-        summary: "Get Webhook Settings and Recent Deliveries",
-        description: "Returns configured webhook URL, active events, and recent delivery attempts.",
+        summary: "List Webhook Settings and Recent Deliveries",
+        description: "Returns all configured webhooks (up to 10 per account), API key scopes, active events, and recent delivery attempts.",
         responses: {
           "200": {
-            description: "Webhook configuration",
+            description: "Webhook configurations",
             content: { "application/json": { schema: { $ref: "#/components/schemas/ApiResponseSuccess" } } },
           },
         },
       },
       post: {
-        summary: "Configure or Update Webhook",
-        description: "Configures webhook endpoint URL and event subscriptions. Generates HMAC signature secret.",
+        summary: "Create or Update Webhook",
+        description: "Creates or updates a webhook endpoint URL, optional API key scope (credentialId), and event subscriptions. Generates an HMAC SHA-256 signing secret.",
         requestBody: {
           required: true,
           content: { "application/json": { schema: { $ref: "#/components/schemas/WebhookConfig" } } },
         },
         responses: {
           "200": {
-            description: "Updated webhook configuration and secret",
+            description: "Created/updated webhook configuration and secret",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ApiResponseSuccess" } } },
+          },
+        },
+      },
+      delete: {
+        summary: "Delete a Webhook",
+        description: "Deletes a specific webhook endpoint by id (?id=... or JSON { id }).",
+        parameters: [
+          { name: "id", in: "query", required: true, schema: { type: "string" } },
+        ],
+        responses: {
+          "200": {
+            description: "Webhook deleted",
             content: { "application/json": { schema: { $ref: "#/components/schemas/ApiResponseSuccess" } } },
           },
         },

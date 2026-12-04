@@ -4,12 +4,20 @@ import { requireUser } from "@/lib/auth";
 import { handleRouteError, apiError } from "@/lib/api-helpers";
 import { deliverWebhook } from "@/lib/webhooks";
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const user = await requireUser();
-    const webhook = await prisma.apiWebhook.findUnique({
-      where: { userId: user.id },
-    });
+    const body = await request.json().catch(() => ({}));
+    const webhookId = typeof body?.webhookId === "string" ? body.webhookId.trim() : null;
+
+    const webhook = webhookId
+      ? await prisma.apiWebhook.findFirst({
+          where: { id: webhookId, userId: user.id },
+        })
+      : await prisma.apiWebhook.findFirst({
+          where: { userId: user.id },
+          orderBy: { createdAt: "asc" },
+        });
 
     if (!webhook || !webhook.url) {
       return apiError(400, "Please configure your webhook URL first");

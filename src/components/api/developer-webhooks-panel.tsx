@@ -1,66 +1,130 @@
 "use client";
 
 import * as React from "react";
-import { Send, RefreshCw, Key, ShieldCheck, CheckCircle2, XCircle, Clock, AlertTriangle, Play } from "lucide-react";
+import { Play, Plus, Trash2, Globe, Key } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Spinner, EmptyState } from "@/components/shared";
+import { Spinner } from "@/components/shared";
 import { StatusBadge } from "@/components/status-badge";
 import { useToast } from "@/components/toast";
 import { formatDateTime } from "@/lib/types";
 
+const DEFAULT_EVENTS = [
+  "order.created",
+  "order.processing",
+  "order.completed",
+  "order.failed",
+  "order.cancelled",
+  "report.not_received.submitted",
+  "report.not_received.confirmed_sent",
+  "report.not_received.resolved",
+];
+
+const ALL_EVENTS = [
+  { id: "order.created", label: "order.created", desc: "Triggered when an order is first accepted" },
+  { id: "order.processing", label: "order.processing", desc: "Triggered when fulfillment begins" },
+  { id: "order.completed", label: "order.completed", desc: "Triggered when data bundle is delivered" },
+  { id: "order.failed", label: "order.failed", desc: "Triggered if carrier rejects or delivery fails" },
+  { id: "order.cancelled", label: "order.cancelled", desc: "Triggered if order is cancelled or refunded" },
+  { id: "report.not_received.submitted", label: "report.not_received.submitted", desc: "Triggered when customer reports data bundle not received" },
+  { id: "report.not_received.confirmed_sent", label: "report.not_received.confirmed_sent", desc: "Triggered when carrier confirms delivery with proof/evidence" },
+  { id: "report.not_received.resolved", label: "report.not_received.resolved", desc: "Triggered when report is resolved, rejected, or refunded" },
+];
+
 export function DeveloperWebhooksPanel() {
   const { toast } = useToast();
   const [loading, setLoading] = React.useState(true);
-  const [webhook, setWebhook] = React.useState<any>(null);
+  const [webhooks, setWebhooks] = React.useState<any[]>([]);
+  const [credentials, setCredentials] = React.useState<any[]>([]);
+  const [selectedId, setSelectedId] = React.useState<string | "NEW" | null>(null);
+
+  const [name, setName] = React.useState("");
   const [url, setUrl] = React.useState("");
+  const [credentialId, setCredentialId] = React.useState<string>("");
   const [active, setActive] = React.useState(true);
-  const [selectedEvents, setSelectedEvents] = React.useState<string[]>([
-    "order.created",
-    "order.processing",
-    "order.completed",
-    "order.failed",
-    "order.cancelled",
-    "report.not_received.submitted",
-    "report.not_received.confirmed_sent",
-    "report.not_received.resolved",
-  ]);
+  const [selectedEvents, setSelectedEvents] = React.useState<string[]>(DEFAULT_EVENTS);
+
   const [saving, setSaving] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
   const [newSecretAlert, setNewSecretAlert] = React.useState<string | null>(null);
 
-  const ALL_EVENTS = [
-    { id: "order.created", label: "order.created", desc: "Triggered when an order is first accepted" },
-    { id: "order.processing", label: "order.processing", desc: "Triggered when fulfillment begins" },
-    { id: "order.completed", label: "order.completed", desc: "Triggered when data bundle is delivered" },
-    { id: "order.failed", label: "order.failed", desc: "Triggered if carrier rejects or delivery fails" },
-    { id: "order.cancelled", label: "order.cancelled", desc: "Triggered if order is cancelled or refunded" },
-    { id: "report.not_received.submitted", label: "report.not_received.submitted", desc: "Triggered when customer reports data bundle not received" },
-    { id: "report.not_received.confirmed_sent", label: "report.not_received.confirmed_sent", desc: "Triggered when carrier confirms delivery with proof/evidence" },
-    { id: "report.not_received.resolved", label: "report.not_received.resolved", desc: "Triggered when report is resolved, rejected, or refunded" },
-  ];
-
-  const load = React.useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/developer/webhooks");
-      const json = await res.json();
-      if (json.webhook) {
-        setWebhook(json.webhook);
-        setUrl(json.webhook.url || "");
-        setActive(json.webhook.active);
-        setSelectedEvents(json.webhook.events || []);
-      }
-    } catch {
-      toast("Failed to load webhook settings", "error");
-    } finally {
-      setLoading(false);
+  const applyFormFromWebhook = React.useCallback((hook: any | null) => {
+    if (!hook) {
+      setName("");
+      setUrl("");
+      setCredentialId("");
+      setActive(true);
+      setSelectedEvents(DEFAULT_EVENTS);
+      return;
     }
-  }, [toast]);
+    setName(hook.name || "");
+    setUrl(hook.url || "");
+    setCredentialId(hook.credentialId || "");
+    setActive(Boolean(hook.active));
+    setSelectedEvents(hook.events || DEFAULT_EVENTS);
+  }, []);
+
+  const load = React.useCallback(
+    async (preferId?: string | null) => {
+      setLoading(true);
+      try {
+        const [whRes, credRes] = await Promise.all([
+          fetch("/api/developer/webhooks"),
+          fetch("/api/developer/credentials").catch(() => null),
+        ]);
+        const whJson = await whRes.json();
+        const list: any[] = Array.isArray(whJson.webhooks)
+          ? whJson.webhooks
+          : whJson.webhook
+          ? [whJson.webhook]
+          : [];
+        setWebhooks(list);
+
+        if (credRes && credRes.ok) {
+          const credJson = await credRes.json();
+          setCredentials(Array.isArray(credJson.credentials) ? credJson.credentials : []);
+        }
+
+        const targetId = preferId !== undefined ? preferId : selectedId;
+        if (targetId === "NEW") {
+          setSelectedId("NEW");
+          applyFormFromWebhook(null);
+        } else {
+          const match = list.find((w) => w.id === targetId) || list[0] || null;
+          if (match) {
+            setSelectedId(match.id);
+            applyFormFromWebhook(match);
+          } else {
+            setSelectedId("NEW");
+            applyFormFromWebhook(null);
+          }
+        }
+      } catch {
+        toast("Failed to load webhook settings", "error");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [toast, selectedId, applyFormFromWebhook]
+  );
 
   React.useEffect(() => {
     load();
-  }, [load]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const selectedWebhook = selectedId && selectedId !== "NEW" ? webhooks.find((w) => w.id === selectedId) || null : null;
+
+  const handleSelectWebhook = (hook: any) => {
+    setSelectedId(hook.id);
+    applyFormFromWebhook(hook);
+  };
+
+  const handleStartNew = () => {
+    setSelectedId("NEW");
+    applyFormFromWebhook(null);
+  };
 
   const handleSave = async (rotateSecret = false) => {
     if (!url.trim() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
@@ -68,7 +132,10 @@ export function DeveloperWebhooksPanel() {
       return;
     }
 
-    if (rotateSecret && !confirm("Rotating your secret will invalidate your current webhook secret immediately. Continue?")) {
+    if (
+      rotateSecret &&
+      !confirm("Rotating this secret will invalidate the current webhook secret immediately. Continue?")
+    ) {
       return;
     }
 
@@ -78,6 +145,9 @@ export function DeveloperWebhooksPanel() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...(selectedWebhook ? { id: selectedWebhook.id } : {}),
+          name: name.trim() || null,
+          credentialId: credentialId || null,
           url: url.trim(),
           events: selectedEvents,
           active,
@@ -96,7 +166,7 @@ export function DeveloperWebhooksPanel() {
       }
 
       toast("Webhook configuration saved", "success");
-      load();
+      await load(json.webhook?.id ?? null);
     } catch {
       toast("Error saving webhook configuration", "error");
     } finally {
@@ -104,10 +174,38 @@ export function DeveloperWebhooksPanel() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!selectedWebhook) return;
+    if (!confirm(`Delete webhook "${selectedWebhook.name || selectedWebhook.url}"?`)) return;
+
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/developer/webhooks?id=${encodeURIComponent(selectedWebhook.id)}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        toast(json.error ?? "Failed to delete webhook", "error");
+        return;
+      }
+      toast("Webhook deleted", "success");
+      await load(null);
+    } catch {
+      toast("Error deleting webhook", "error");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const handleTest = async () => {
+    if (!selectedWebhook) return;
     setTesting(true);
     try {
-      const res = await fetch("/api/developer/webhooks/test", { method: "POST" });
+      const res = await fetch("/api/developer/webhooks/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ webhookId: selectedWebhook.id }),
+      });
       const json = await res.json();
       if (!res.ok) {
         toast(json.error ?? "Test delivery failed", "error");
@@ -117,9 +215,12 @@ export function DeveloperWebhooksPanel() {
       if (json.success) {
         toast("Test webhook delivered successfully!", "success");
       } else {
-        toast(`Test delivery returned HTTP ${json.delivery?.statusCode || "error"}: ${json.delivery?.error || "failed"}`, "error");
+        toast(
+          `Test delivery returned HTTP ${json.delivery?.statusCode || "error"}: ${json.delivery?.error || "failed"}`,
+          "error"
+        );
       }
-      load();
+      await load(selectedWebhook.id);
     } catch {
       toast("Error sending test webhook", "error");
     } finally {
@@ -141,7 +242,7 @@ export function DeveloperWebhooksPanel() {
       } else {
         toast(`Retry failed: ${json.delivery?.error || "HTTP error"}`, "error");
       }
-      load();
+      await load(selectedWebhook?.id ?? null);
     } catch {
       toast("Failed to retry webhook", "error");
     } finally {
@@ -189,18 +290,74 @@ export function DeveloperWebhooksPanel() {
         </div>
       )}
 
+      {/* Multi-webhook selector bar */}
+      <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Configured Webhooks ({webhooks.length}/10)
+            </h3>
+            <p className="text-[11px] text-slate-400">
+              Add separate webhooks for multiple websites on this account, or bind each webhook to a specific API key.
+            </p>
+          </div>
+          {webhooks.length < 10 && (
+            <Button size="sm" variant="outline" onClick={handleStartNew} className="gap-1.5 text-xs">
+              <Plus className="h-3.5 w-3.5" /> Add Webhook
+            </Button>
+          )}
+        </div>
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {webhooks.map((w) => {
+            const isSelected = selectedId === w.id;
+            return (
+              <button
+                key={w.id}
+                type="button"
+                onClick={() => handleSelectWebhook(w)}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
+                  isSelected
+                    ? "border-blue-600 bg-blue-50 text-blue-900 dark:border-blue-500 dark:bg-blue-950/30 dark:text-blue-200"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-300"
+                }`}
+              >
+                <Globe className="h-3.5 w-3.5 shrink-0" />
+                <div className="max-w-[220px] truncate">
+                  <span className="font-semibold">{w.name || w.url}</span>
+                  <span className="ml-1.5 text-[10px] text-slate-400">
+                    {w.credential ? `(${w.credential.name})` : "(All Keys)"}
+                  </span>
+                </div>
+                <span
+                  className={`h-2 w-2 rounded-full ${w.active ? "bg-emerald-500" : "bg-slate-400"}`}
+                  title={w.active ? "Active" : "Disabled"}
+                />
+              </button>
+            );
+          })}
+          {selectedId === "NEW" && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-dashed border-blue-500 bg-blue-50/50 px-3 py-2 text-xs font-semibold text-blue-700 dark:bg-blue-950/20 dark:text-blue-300">
+              <Plus className="h-3.5 w-3.5" /> New Webhook
+            </div>
+          )}
+        </div>
+      </div>
+
       {/* Configuration Card */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
           <div>
-            <h2 className="text-base font-bold tracking-tight">Webhook Configuration</h2>
+            <h2 className="text-base font-bold tracking-tight">
+              {selectedWebhook ? `Edit Webhook${selectedWebhook.name ? `: ${selectedWebhook.name}` : ""}` : "Add New Webhook"}
+            </h2>
             <p className="text-xs text-slate-500">
               Receive real-time HTTP POST notifications whenever an order status changes.
             </p>
           </div>
 
           <div className="flex items-center gap-2">
-            {webhook?.url && (
+            {selectedWebhook?.url && (
               <Button
                 variant="outline"
                 size="sm"
@@ -212,18 +369,63 @@ export function DeveloperWebhooksPanel() {
                 Test Endpoint
               </Button>
             )}
+            {selectedWebhook && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="gap-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete
+              </Button>
+            )}
             <Button
               size="sm"
               onClick={() => handleSave(false)}
               disabled={saving}
               className="bg-blue-600 text-white hover:bg-blue-700"
             >
-              {saving ? <Spinner className="h-4 w-4" /> : "Save Changes"}
+              {saving ? <Spinner className="h-4 w-4" /> : selectedWebhook ? "Save Changes" : "Create Webhook"}
             </Button>
           </div>
         </div>
 
         <div className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                Website / Label (optional)
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. Website A, Main Store"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <Key className="h-3.5 w-3.5" /> API Key Scope
+              </label>
+              <select
+                value={credentialId}
+                onChange={(e) => setCredentialId(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              >
+                <option value="">All API Keys (Global — receives events for all keys)</option>
+                {credentials.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.keyPrefix}…) — {c.environment}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -283,11 +485,11 @@ export function DeveloperWebhooksPanel() {
           </div>
 
           {/* Secret & Rotation */}
-          {webhook && (
+          {selectedWebhook && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 text-xs">
               <div>
                 <p className="font-semibold text-slate-700 dark:text-slate-300">Signing Secret</p>
-                <p className="mt-0.5 font-mono text-slate-500">{webhook.secretMasked || "Configured"}</p>
+                <p className="mt-0.5 font-mono text-slate-500">{selectedWebhook.secretMasked || "Configured"}</p>
               </div>
               <Button
                 variant="outline"
@@ -307,10 +509,12 @@ export function DeveloperWebhooksPanel() {
       <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 p-5 dark:border-slate-800">
           <h3 className="text-sm font-bold">Recent Webhook Deliveries</h3>
-          <p className="text-xs text-slate-500">History of HTTP dispatches and response statuses.</p>
+          <p className="text-xs text-slate-500">
+            History of HTTP dispatches and response statuses{selectedWebhook ? ` for ${selectedWebhook.name || selectedWebhook.url}` : ""}.
+          </p>
         </div>
 
-        {!webhook?.deliveries || webhook.deliveries.length === 0 ? (
+        {!selectedWebhook?.deliveries || selectedWebhook.deliveries.length === 0 ? (
           <div className="py-12 text-center text-xs text-slate-400">
             No webhook deliveries recorded yet. Trigger a test above to verify.
           </div>
@@ -318,58 +522,57 @@ export function DeveloperWebhooksPanel() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-slate-100 text-slate-400 dark:border-slate-800">
-                  <th className="px-4 py-3 font-semibold">Event</th>
-                  <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold">HTTP Code</th>
-                  <th className="px-4 py-3 font-semibold">Duration</th>
-                  <th className="px-4 py-3 font-semibold">Attempt</th>
-                  <th className="px-4 py-3 font-semibold">Timestamp</th>
-                  <th className="px-4 py-3 text-right font-semibold">Action</th>
+                <tr className="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:border-slate-800">
+                  <th className="py-3 pl-5 pr-3">Event</th>
+                  <th className="py-3 px-3">Order</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3">HTTP</th>
+                  <th className="py-3 px-3">Latency</th>
+                  <th className="py-3 px-3">Attempts</th>
+                  <th className="py-3 px-3">Time</th>
+                  <th className="py-3 pl-3 pr-5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-mono dark:divide-slate-800">
-                {webhook.deliveries.map((d: any) => (
-                  <tr key={d.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 font-sans">
-                    <td className="px-4 py-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {selectedWebhook.deliveries.map((d: any) => (
+                  <tr key={d.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                    <td className="py-3 pl-5 pr-3 font-mono font-bold text-slate-700 dark:text-slate-300">
                       {d.event}
-                      {d.orderId && <span className="ml-2 text-[11px] text-slate-400">({d.orderId})</span>}
                     </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          d.status === "SUCCESS"
-                            ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                            : "bg-red-500/10 text-red-600 dark:text-red-400"
-                        }`}
-                      >
-                        {d.status}
-                      </span>
+                    <td className="py-3 px-3 font-mono text-slate-500">
+                      {d.orderId || "Test"}
                     </td>
-                    <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">
-                      {d.statusCode ? `HTTP ${d.statusCode}` : "—"}
+                    <td className="py-3 px-3">
+                      <StatusBadge status={d.status} />
                     </td>
-                    <td className="px-4 py-3 text-slate-500">
+                    <td className="py-3 px-3 font-mono">
+                      {d.statusCode ? (
+                        <span className={d.statusCode >= 200 && d.statusCode < 300 ? "text-emerald-600 font-bold" : "text-red-500 font-bold"}>
+                          {d.statusCode}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-slate-500">
                       {d.responseTimeMs ? `${d.responseTimeMs}ms` : "—"}
                     </td>
-                    <td className="px-4 py-3 text-slate-500 font-mono">
+                    <td className="py-3 px-3 text-slate-500">
                       {d.attempt} / {d.maxAttempts}
                     </td>
-                    <td className="px-4 py-3 text-slate-400 text-[11px]">
+                    <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
                       {formatDateTime(d.createdAt)}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="py-3 pl-3 pr-5 text-right">
                       {d.status !== "SUCCESS" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
+                        <button
+                          type="button"
                           onClick={() => handleRetry(d.id)}
                           disabled={retryingId === d.id}
-                          className="h-7 px-2 text-[11px] gap-1"
+                          className="font-semibold text-blue-600 hover:underline disabled:opacity-50"
                         >
-                          {retryingId === d.id ? <Spinner className="h-3 w-3" /> : <RefreshCw className="h-3 w-3" />}
-                          Retry
-                        </Button>
+                          {retryingId === d.id ? "Retrying…" : "Retry"}
+                        </button>
                       )}
                     </td>
                   </tr>

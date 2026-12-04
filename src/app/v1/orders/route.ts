@@ -15,7 +15,7 @@ import {
   resolveUserWholesalePrice,
   verifyUserPricingProfileActive,
 } from "@/lib/orders";
-import { dispatchWebhookEvent } from "@/lib/webhooks";
+import { dispatchWebhookEvent, ensureWebhookForCallbackUrl } from "@/lib/webhooks";
 import { phoneSchema } from "@/lib/validation";
 import { validateMtnOrderRecipient } from "@/lib/mtn-verification";
 import { sanitizeCustomerRefundNote } from "@/lib/types";
@@ -639,24 +639,12 @@ export async function POST(request: NextRequest) {
     const incomingCallbackSecret = typeof body.callbackSigningSecret === "string" ? body.callbackSigningSecret.trim() : typeof body.callback_signing_secret === "string" ? body.callback_signing_secret.trim() : null;
 
     if (incomingCallbackUrl && (incomingCallbackUrl.startsWith("http://") || incomingCallbackUrl.startsWith("https://"))) {
-      try {
-        const existingHook = await prisma.apiWebhook.findUnique({
-          where: { userId: authContext.userId },
-        });
-        if (!existingHook) {
-          await prisma.apiWebhook.create({
-            data: {
-              userId: authContext.userId,
-              url: incomingCallbackUrl,
-              secret: incomingCallbackSecret || `whsec_${Math.random().toString(36).substring(2, 15)}`,
-              events: "order.created,order.processing,order.completed,order.failed,order.cancelled,report.not_received.submitted,report.not_received.confirmed_sent,report.not_received.resolved",
-              active: true,
-            },
-          });
-        }
-      } catch (hookRegErr) {
-        console.error("Order callbackUrl auto-registration error:", hookRegErr);
-      }
+      await ensureWebhookForCallbackUrl(
+        authContext.userId,
+        authContext.credentialId ?? null,
+        incomingCallbackUrl,
+        incomingCallbackSecret
+      );
     }
 
     // Dispatch order.created webhook event

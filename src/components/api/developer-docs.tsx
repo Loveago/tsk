@@ -788,7 +788,13 @@ function verifyTskconnectWebhook(rawBody, signatureHeader, timestampHeader, secr
                 <td className="py-2.5 font-bold text-blue-600">POST</td>
                 <td className="py-2.5 font-semibold text-slate-800 dark:text-slate-200">/v1/webhooks</td>
                 <td className="py-2.5 text-slate-500">webhooks:manage</td>
-                <td className="py-2.5 font-sans text-slate-600 dark:text-slate-400">Configure webhook endpoint & subscriptions</td>
+                <td className="py-2.5 font-sans text-slate-600 dark:text-slate-400">Create or update webhook endpoint (supports multiple webhooks &amp; API key scoping)</td>
+              </tr>
+              <tr>
+                <td className="py-2.5 font-bold text-red-600">DELETE</td>
+                <td className="py-2.5 font-semibold text-slate-800 dark:text-slate-200">/v1/webhooks?id=...</td>
+                <td className="py-2.5 text-slate-500">webhooks:manage</td>
+                <td className="py-2.5 font-sans text-slate-600 dark:text-slate-400">Delete a specific webhook endpoint</td>
               </tr>
               <tr>
                 <td className="py-2.5 font-bold text-blue-600">POST</td>
@@ -1100,6 +1106,21 @@ function verifyTskconnectWebhook(rawBody, signatureHeader, timestampHeader, secr
         <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
           When automated orders transition status (e.g. accepted, processing, completed, or failed), Tskconnect dispatches real-time webhook events to your configured endpoint URL.
         </p>
+
+        <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/50 p-4 text-xs text-blue-950 dark:border-blue-900/40 dark:bg-blue-950/20 dark:text-blue-200">
+          <p className="font-semibold">🌐 Connecting Multiple Websites on a Single Account</p>
+          <p className="mt-1">
+            You do <strong>not</strong> need multiple Tskconnect accounts to connect multiple websites. You can add up to <strong>10 webhooks</strong> on one account using either setup:
+          </p>
+          <ul className="mt-2 list-disc pl-4 space-y-1">
+            <li>
+              <strong>Option 1 (Recommended — Separate API Key + Scoped Webhook per Website):</strong> Create one API key per website (e.g. <em>Website A</em>, <em>Website B</em>, <em>Website C</em>), then in the <strong>Webhooks</strong> tab click <strong>Add Webhook</strong> and set <strong>API Key Scope</strong> to that website&apos;s key. Orders placed with Website A&apos;s key only trigger Website A&apos;s webhook.
+            </li>
+            <li>
+              <strong>Option 2 (One Shared API Key + Multiple Webhooks or <code className="font-mono">callbackUrl</code>):</strong> Add multiple webhooks set to <em>All API Keys (Global)</em> and filter incoming events on each site by your <code className="font-mono">reference</code> prefix (e.g. <code className="font-mono">SITEA-</code>, <code className="font-mono">SITEB-</code>), or pass a per-order <code className="font-mono">callbackUrl</code> on <code className="font-mono">POST /v1/orders</code>. Each webhook has its own <code className="font-mono">whsec_...</code> signing secret for <code className="font-mono">X-Tskconnect-Signature</code>.
+            </li>
+          </ul>
+        </div>
 
         <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/50 p-4 text-xs text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/20 dark:text-emerald-200">
           <p className="font-semibold">🔗 Multi-Key Order Correlation</p>

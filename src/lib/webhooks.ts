@@ -1,4 +1,4 @@
-import { createHmac } from "crypto";
+import { createHmac, randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { deliveryReportCode, sanitizeCustomerRefundNote } from "@/lib/types";
 
@@ -187,6 +187,41 @@ export async function sendDirectWebhook(
   }
 }
 
+export async function ensureWebhookForCallbackUrl(
+  userId: string,
+  credentialId: string | null | undefined,
+  url: string,
+  secret?: string | null
+): Promise<void> {
+  try {
+    const existing = await prisma.apiWebhook.findFirst({
+      where: {
+        userId,
+        OR: [
+          { url },
+          ...(credentialId ? [{ credentialId }] : []),
+        ],
+      },
+      select: { id: true },
+    });
+    if (!existing) {
+      await prisma.apiWebhook.create({
+        data: {
+          userId,
+          credentialId: credentialId || null,
+          url,
+          secret: secret || `whsec_${randomBytes(24).toString("hex")}`,
+          events:
+            "order.created,order.processing,order.completed,order.failed,order.cancelled,report.not_received.submitted,report.not_received.confirmed_sent,report.not_received.resolved",
+          active: true,
+        },
+      });
+    }
+  } catch (err) {
+    console.error("[ensureWebhookForCallbackUrl]", err);
+  }
+}
+
 export async function dispatchWebhookEvent(
   userId: string,
   event: WebhookEvent,
@@ -194,19 +229,41 @@ export async function dispatchWebhookEvent(
   orderId?: number
 ): Promise<string | null> {
   try {
-    const webhook = await prisma.apiWebhook.findUnique({
-      where: { userId },
+    const webhooks = await prisma.apiWebhook.findMany({
+      where: { userId, active: true },
+      orderBy: { createdAt: "asc" },
     });
 
-    if (!webhook || !webhook.active || !webhook.url) {
+    if (!webhooks.length) {
       return null;
     }
 
-    // Check if event is in the subscribed events list.
-    // If it's a report event, also allow delivery if subscribed list is present.
-    const subscribed = webhook.events.split(",").map((e) => e.trim());
+    let orderCredentialId: string | null =
+      typeof payload?.credentialId === "string" ? payload.credentialId : null;
+    if (!orderCredentialId && orderId) {
+      const ord = await prisma.order.findUnique({
+        where: { id: orderId },
+        select: { apiCredentialId: true },
+      });
+      orderCredentialId = ord?.apiCredentialId ?? null;
+    }
+
     const isReportEvent = event.startsWith("report.not_received.");
-    if (!subscribed.includes(event) && !subscribed.includes("*") && !isReportEvent) {
+
+    // Route to webhooks scoped to this order's API key PLUS any global (unscoped) webhooks.
+    // If orderCredentialId is unknown, deliver only to unscoped webhooks (or all if none are unscoped).
+    const hasScopedMatch = orderCredentialId
+      ? webhooks.some((w) => w.credentialId === orderCredentialId)
+      : false;
+    const targetWebhooks = webhooks.filter((w) => {
+      if (!w.url) return false;
+      if (orderCredentialId) {
+        return !w.credentialId || w.credentialId === orderCredentialId;
+      }
+      return !w.credentialId || !hasScopedMatch;
+    });
+
+    if (!targetWebhooks.length) {
       return null;
     }
 
@@ -227,24 +284,36 @@ export async function dispatchWebhookEvent(
           };
 
     const payloadString = JSON.stringify(payloadObject);
+    let firstDeliveryId: string | null = null;
 
-    const delivery = await prisma.apiWebhookDelivery.create({
-      data: {
-        webhookId: webhook.id,
-        event,
-        orderId: orderId ?? null,
-        url: webhook.url,
-        payload: payloadString,
-        status: "PENDING",
-      },
-    });
+    for (const webhook of targetWebhooks) {
+      const subscribed = webhook.events.split(",").map((e) => e.trim());
+      if (!subscribed.includes(event) && !subscribed.includes("*") && !isReportEvent) {
+        continue;
+      }
 
-    // Deliver asynchronously
-    deliverWebhook(delivery.id).catch((err) => {
-      console.error("[webhook dispatch error]", err);
-    });
+      const delivery = await prisma.apiWebhookDelivery.create({
+        data: {
+          webhookId: webhook.id,
+          event,
+          orderId: orderId ?? null,
+          url: webhook.url,
+          payload: payloadString,
+          status: "PENDING",
+        },
+      });
 
-    return delivery.id;
+      if (!firstDeliveryId) {
+        firstDeliveryId = delivery.id;
+      }
+
+      // Deliver asynchronously
+      deliverWebhook(delivery.id).catch((err) => {
+        console.error("[webhook dispatch error]", err);
+      });
+    }
+
+    return firstDeliveryId;
   } catch (err) {
     console.error("[dispatchWebhookEvent]", err);
     return null;
