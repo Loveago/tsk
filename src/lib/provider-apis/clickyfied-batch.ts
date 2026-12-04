@@ -390,38 +390,60 @@ export async function getClickyfiedBatchStatus(): Promise<PendingMtnBatchStats> 
  * Generates or increments a clean sequential batch code (e.g. CF-BATCH-000001, CF-BATCH-000002)
  */
 export async function getNextClickyfiedBatchCode(): Promise<string> {
-  const setting = await prisma.systemSetting.findUnique({
-    where: { key: "clickyfied_batch_seq" },
-  });
-  let seq = parseInt(setting?.value || "0", 10);
-  if (seq === 0) {
-    const lastBatch = await prisma.clickyfiedBatch.findFirst({
-      orderBy: { createdAt: "desc" },
+  const [setting, lastBatch] = await Promise.all([
+    prisma.systemSetting.findUnique({
+      where: { key: "clickyfied_batch_seq" },
+    }),
+    prisma.clickyfiedBatch.findFirst({
+      orderBy: { batchCode: "desc" },
       select: { batchCode: true },
-    });
-    if (lastBatch?.batchCode) {
-      const match = lastBatch.batchCode.match(/CF-BATCH-(\d+)/i);
-      if (match) seq = parseInt(match[1], 10);
-    }
-    if (seq === 0) {
-      const lastOrder = await prisma.order.findFirst({
-        where: { externalReference: { startsWith: "CF-BATCH-" } },
-        orderBy: { id: "desc" },
-        select: { externalReference: true },
-      });
-      if (lastOrder?.externalReference) {
-        const match = lastOrder.externalReference.match(/CF-BATCH-(\d+)/i);
-        if (match) seq = parseInt(match[1], 10);
-      }
+    }),
+  ]);
+
+  let seq = parseInt(setting?.value || "0", 10) || 0;
+  if (lastBatch?.batchCode) {
+    const match = lastBatch.batchCode.match(/CF-BATCH-(\d+)/i);
+    if (match) {
+      seq = Math.max(seq, parseInt(match[1], 10));
     }
   }
-  seq += 1;
+
+  if (seq === 0) {
+    const lastOrder = await prisma.order.findFirst({
+      where: { externalReference: { startsWith: "CF-BATCH-" } },
+      orderBy: { id: "desc" },
+      select: { externalReference: true },
+    });
+    if (lastOrder?.externalReference) {
+      const match = lastOrder.externalReference.match(/CF-BATCH-(\d+)/i);
+      if (match) seq = Math.max(seq, parseInt(match[1], 10));
+    }
+  }
+
+  // Ensure the generated batchCode does not already exist in ClickyfiedBatch
+  let batchCode = "";
+  for (let attempt = 0; attempt < 20; attempt++) {
+    seq += 1;
+    const candidate = `CF-BATCH-${String(seq).padStart(6, "0")}`;
+    const exists = await prisma.clickyfiedBatch.findUnique({
+      where: { batchCode: candidate },
+      select: { id: true },
+    });
+    if (!exists) {
+      batchCode = candidate;
+      break;
+    }
+  }
+  if (!batchCode) {
+    batchCode = `CF-BATCH-${String(seq).padStart(6, "0")}-${Date.now().toString().slice(-4)}`;
+  }
+
   await prisma.systemSetting.upsert({
     where: { key: "clickyfied_batch_seq" },
     create: { key: "clickyfied_batch_seq", value: String(seq) },
     update: { value: String(seq) },
   });
-  return `CF-BATCH-${String(seq).padStart(6, "0")}`;
+  return batchCode;
 }
 
 interface SingleBatchChunkResult {
@@ -479,7 +501,7 @@ async function submitSingleBatchChunk(
     };
   }
 
-  const batchCode = await getNextClickyfiedBatchCode();
+  let batchCode = await getNextClickyfiedBatchCode();
   const targetOrderIds = targetOrders.map((o) => o.id);
   const totalGb = targetOrders.reduce((sum, o) => sum + o.gbAmount, 0);
   const claimToken = `CLICKYFIED_CLAIMED:${batchCode}`;
@@ -533,33 +555,37 @@ async function submitSingleBatchChunk(
     };
   }
 
-  // Create initial ClickyfiedBatch record and link claimed orders
+  // Create initial ClickyfiedBatch record and link claimed orders (never overwrite an existing batch)
   const batchTotalAmount = targetOrders.reduce((sum, o) => sum + (o.amount || 0), 0);
   try {
-    const initialBatch = await prisma.clickyfiedBatch.upsert({
-      where: { batchCode },
-      create: {
-        batchCode,
-        groupLabel,
-        status: "PROCESSING",
-        totalOrders: targetOrders.length,
-        totalGb,
-        totalAmount: batchTotalAmount,
-        pendingCount: targetOrders.length,
-        processedCount: 0,
-        failedCount: 0,
-        actorLabel,
-        idempotencyKey,
-      },
-      update: {
-        groupLabel,
-        status: "PROCESSING",
-        totalOrders: targetOrders.length,
-        totalGb,
-        totalAmount: batchTotalAmount,
-        pendingCount: targetOrders.length,
-      },
-    });
+    let initialBatch: { id: string } | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        initialBatch = await prisma.clickyfiedBatch.create({
+          data: {
+            batchCode,
+            groupLabel,
+            status: "PROCESSING",
+            totalOrders: targetOrders.length,
+            totalGb,
+            totalAmount: batchTotalAmount,
+            pendingCount: targetOrders.length,
+            processedCount: 0,
+            failedCount: 0,
+            actorLabel,
+            idempotencyKey,
+          },
+          select: { id: true },
+        });
+        break;
+      } catch (createErr: any) {
+        if (createErr?.code === "P2002" && attempt < 2) {
+          batchCode = await getNextClickyfiedBatchCode();
+          continue;
+        }
+        throw createErr;
+      }
+    }
 
     if (initialBatch?.id) {
       await prisma.order.updateMany({
@@ -704,6 +730,11 @@ async function submitSingleBatchChunk(
 
     // Extract Clickyfied reported status
     const rawAny = submitRes.raw as any;
+    if (rawAny?.reused === true) {
+      throw new Error(
+        `Provider returned a reused batch (${rawAny?.orderId || batchOrderId}) for ${batchCode}; reverting orders to PENDING instead of falsely marking them excluded.`
+      );
+    }
     const summary = rawAny?.order?.entrySummary || rawAny?.entrySummary;
     const rawStatus = rawAny?.order?.status || submitRes.status || rawAny?.status || "pending";
     const processedAt = rawAny?.order?.processedAt || rawAny?.processedAt;
