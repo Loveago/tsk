@@ -313,6 +313,7 @@ model ApiRequestLog {
   @@index([apiKeyId])
   @@index([credentialId])
   @@index([userId])
+  @@index([userId, createdAt])
   @@index([requestId])
   @@index([createdAt])
 }
