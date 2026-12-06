@@ -70,9 +70,13 @@ export async function POST(
         customerEmail: { equals: q.trim().toLowerCase(), mode: "insensitive" },
       };
     } else {
+      const qHyphen = q.replace(/\s+/g, "-").toUpperCase();
       queryScope = {
         OR: [
-          { paymentReference: { contains: q.toUpperCase() } },
+          { paymentReference: { contains: q.toUpperCase(), mode: "insensitive" } },
+          ...(qHyphen !== q.toUpperCase()
+            ? [{ paymentReference: { contains: qHyphen, mode: "insensitive" as const } }]
+            : []),
           { paymentReference: q },
           { customerEmail: { contains: q, mode: "insensitive" } },
         ],

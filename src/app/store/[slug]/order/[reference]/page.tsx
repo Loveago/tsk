@@ -216,7 +216,7 @@ export default async function StorefrontOrderPage({
           <dl className="mt-4 space-y-4 text-sm">
             <div className="flex items-start justify-between gap-4">
               <dt className="font-medium text-slate-500 dark:text-slate-400">Order Code</dt>
-              <dd className="font-mono font-bold text-slate-900 dark:text-white">{reference}</dd>
+              <dd className="font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap select-all">{reference}</dd>
             </div>
             <div className="flex items-start justify-between gap-4">
               <dt className="font-medium text-slate-500 dark:text-slate-400">WhatsApp Phone</dt>
@@ -261,7 +261,7 @@ export default async function StorefrontOrderPage({
         </div>
 
         <p className="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
-          Order Reference: <span className="font-mono font-semibold">{reference}</span>. If you have any questions, contact support with this reference.
+          Order Reference: <span className="font-mono font-semibold whitespace-nowrap select-all">{reference}</span>. If you have any questions, contact support with this reference.
         </p>
       </div>
     );
@@ -442,7 +442,7 @@ export default async function StorefrontOrderPage({
           {/* Reference */}
           <div className="flex items-start justify-between gap-4">
             <dt className="font-medium text-slate-500 dark:text-slate-400">Reference</dt>
-            <dd className="flex items-center gap-1.5 font-mono text-xs font-bold text-slate-700 dark:text-slate-300">
+            <dd className="flex items-center gap-1.5 font-mono text-xs font-bold text-slate-700 dark:text-slate-300 whitespace-nowrap select-all">
               {reference}
             </dd>
           </div>
@@ -479,7 +479,7 @@ export default async function StorefrontOrderPage({
 
       {/* Help note */}
       <p className="mt-6 text-center text-xs text-slate-400 dark:text-slate-500">
-        Keep your reference number <span className="font-mono font-semibold">{reference}</span> handy
+        Keep your reference number <span className="font-mono font-semibold whitespace-nowrap select-all">{reference}</span> handy
         in case you need to contact support.
       </p>
     </div>
