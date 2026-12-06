@@ -8,6 +8,7 @@ import {
   isValidSlug,
   slugify,
   RESERVED_SLUGS,
+  getCurrentStorefrontDomain,
 } from "@/lib/storefront";
 
 /** Admin: list all storefronts with owner + wallet summary. */
@@ -95,7 +96,15 @@ export async function POST(request: NextRequest) {
             data: { status: "ENABLED", isActive: true, slug, rejectionNote: null },
           })
         : await prisma.storefront.create({
-            data: { userId: input.userId, slug, name: target.name, status: "ENABLED", isActive: true, isCustomDomain: false },
+            data: {
+              userId: input.userId,
+              slug,
+              baseDomain: getCurrentStorefrontDomain(),
+              name: target.name,
+              status: "ENABLED",
+              isActive: true,
+              isCustomDomain: false,
+            },
           });
       await ensureWallet(input.userId);
       return NextResponse.json({ storefront });

@@ -82,9 +82,16 @@ export async function GET(request: NextRequest) {
   // On success redirect to the dedicated order detail page.
   // If outcome was failed but we have a valid order reference and store slug,
   // redirect to the order detail page so the page can perform on-the-fly reconciliation!
-  const storefrontDomain = (process.env.STOREFRONT_DOMAIN || "tskdatastore.com").toLowerCase();
+  const storefrontDomain = (process.env.STOREFRONT_DOMAIN || "datadgh.com").toLowerCase();
+  const legacyDomains = (process.env.LEGACY_STOREFRONT_DOMAINS || "tskdatastore.com,tskstore.net")
+    .split(",")
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
   const adminCustomDomain = (process.env.ADMIN_CUSTOM_DOMAIN || "data-deals.com").toLowerCase();
-  const isStorefrontOrigin = origin.toLowerCase().includes(storefrontDomain);
+  const originLower = origin.toLowerCase();
+  const isStorefrontOrigin =
+    originLower.includes(storefrontDomain) ||
+    legacyDomains.some((d) => originLower.includes(d));
   const isCustomDomainOrigin =
     origin.toLowerCase().includes(adminCustomDomain) ||
     Boolean(customDomain && origin.toLowerCase().includes(customDomain.toLowerCase()));

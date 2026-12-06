@@ -416,6 +416,7 @@ model Storefront {
   userId      String
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   slug        String   @unique
+  baseDomain  String?  // Default platform domain assigned when created (e.g. "tskdatastore.com" or "datadgh.com")
   customDomain String? @unique
   isCustomDomain Boolean @default(false)
   customDomainStatus String @default("NONE") // NONE | PENDING_DNS | ACTIVE | ERROR

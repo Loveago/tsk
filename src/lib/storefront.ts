@@ -208,13 +208,7 @@ export function validateCustomDomain(raw: string): {
   const mainDomain = (process.env.MAIN_DOMAIN || process.env.NEXT_PUBLIC_MAIN_DOMAIN || "tsk05.net")
     .toLowerCase()
     .replace(/^www\./, "");
-  const storefrontDomain = (
-    process.env.STOREFRONT_DOMAIN ||
-    process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN ||
-    "tskdatastore.com"
-  )
-    .toLowerCase()
-    .replace(/^www\./, "");
+  const storefrontDomain = getCurrentStorefrontDomain();
   const adminCustomDomain = (process.env.ADMIN_CUSTOM_DOMAIN || "data-deals.com")
     .toLowerCase()
     .replace(/^www\./, "");
@@ -227,6 +221,8 @@ export function validateCustomDomain(raw: string): {
     "127.0.0.1",
     "tsk05.net",
     "tskdatastore.com",
+    "tskstore.net",
+    "datadgh.com",
     "data-deals.com",
     "paystack.com",
     "cloudflare.com",
@@ -256,15 +252,26 @@ export function validateCustomDomain(raw: string): {
 /**
  * Returns the platform DNS targets that storefront owners should point their custom domain to.
  */
-export function getStorefrontDnsConfig() {
-  const storefrontDomain = (
+export function getCurrentStorefrontDomain(): string {
+  return (
     process.env.STOREFRONT_DOMAIN ||
     process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN ||
-    "tskdatastore.com"
+    "datadgh.com"
   )
     .trim()
     .toLowerCase()
     .replace(/^www\./, "");
+}
+
+export function getLegacyStorefrontDomains(): string[] {
+  return (process.env.LEGACY_STOREFRONT_DOMAINS || "tskdatastore.com,tskstore.net")
+    .split(",")
+    .map((d) => d.trim().toLowerCase().replace(/^www\./, ""))
+    .filter(Boolean);
+}
+
+export function getStorefrontDnsConfig() {
+  const storefrontDomain = getCurrentStorefrontDomain();
 
   const mainDomain = (
     process.env.MAIN_DOMAIN ||
@@ -340,16 +347,13 @@ export async function resolveStorefrontDnsConfig() {
  */
 export function getStorefrontUrls(storefront: {
   slug: string;
+  baseDomain?: string | null;
   customDomain?: string | null;
   customDomainStatus?: string | null;
   preferredDomainMode?: string | null;
   isCustomDomain?: boolean;
 }) {
-  const storefrontDomain = (
-    process.env.STOREFRONT_DOMAIN ||
-    process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN ||
-    "tskdatastore.com"
-  )
+  const storefrontDomain = (storefront.baseDomain || getCurrentStorefrontDomain())
     .trim()
     .toLowerCase()
     .replace(/^www\./, "");

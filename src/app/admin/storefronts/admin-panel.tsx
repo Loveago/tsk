@@ -19,6 +19,7 @@ interface StorefrontRow {
   id: string;
   userId: string;
   slug: string;
+  baseDomain?: string | null;
   customDomain?: string | null;
   customDomainStatus?: string | null;
   name: string;
@@ -193,7 +194,7 @@ export function AdminStorefrontPanel({
   initialStorefrontEnabled?: boolean;
 }) {
   const router = useRouter();
-  const storefrontDomain = process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN || "tskdatastore.com";
+  const storefrontDomain = process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN || "datadgh.com";
   const [storefrontsActive, setStorefrontsActive] = React.useState(initialStorefrontEnabled);
   const [togglingMaster, setTogglingMaster] = React.useState(false);
   const [userId, setUserId] = React.useState(candidates[0]?.id ?? "");
@@ -528,7 +529,7 @@ export function AdminStorefrontPanel({
                   <td className="px-4 py-3">
                     <div>
                       <a
-                        href={`https://${storefrontDomain}/${s.slug}`}
+                        href={`https://${s.baseDomain || storefrontDomain}/${s.slug}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-semibold text-violet-600 hover:underline dark:text-violet-400 inline-flex items-center gap-1"

@@ -7,6 +7,7 @@ import {
   isValidSlug,
   slugify,
   RESERVED_SLUGS,
+  getCurrentStorefrontDomain,
 } from "@/lib/storefront";
 
 /** Generates a unique, valid public address for a new application. */
@@ -76,6 +77,7 @@ export async function POST(request: NextRequest) {
           data: {
             userId: user.id,
             slug,
+            baseDomain: getCurrentStorefrontDomain(),
             name: input.storeName,
             phone: input.contactNumber,
             whatsappGroupLink: input.whatsappGroupLink,

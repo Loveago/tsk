@@ -26,7 +26,7 @@ export default async function StorefrontSettingsPage() {
         variant="card"
       />
       <StorefrontSettingsForm
-        storefrontDomain={dnsConfig.storefrontDomain}
+        storefrontDomain={storefront.baseDomain || dnsConfig.storefrontDomain}
         cnameTarget={dnsConfig.cnameTarget}
         vpsIp={dnsConfig.vpsIp}
         initial={{

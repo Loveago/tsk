@@ -196,7 +196,7 @@ export function AdminStorefrontWalletsTracker({
   initialOverview: StorefrontWalletsOverview;
 }) {
   const router = useRouter();
-  const storefrontDomain = process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN || "tskdatastore.com";
+  const storefrontDomain = process.env.NEXT_PUBLIC_STOREFRONT_DOMAIN || "datadgh.com";
 
   const [wallets, setWallets] = React.useState<StorefrontWalletRow[]>(initialWallets);
   const [overview, setOverview] = React.useState<StorefrontWalletsOverview>(initialOverview);
@@ -606,7 +606,7 @@ export function AdminStorefrontWalletsTracker({
                       <div className="space-y-0.5">
                         <div className="flex items-center gap-1.5">
                           <a
-                            href={`https://${storefrontDomain}/${w.storefront.slug}`}
+                            href={`https://${(w.storefront as any).baseDomain || storefrontDomain}/${w.storefront.slug}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="font-semibold text-violet-600 hover:underline dark:text-violet-400 flex items-center gap-1"
@@ -818,12 +818,12 @@ export function AdminStorefrontWalletsTracker({
                   <p className="text-xs text-slate-500">
                     Public link:{" "}
                     <a
-                      href={`https://${storefrontDomain}/${userDetail.storefront.slug}`}
+                      href={`https://${(userDetail.storefront as any).baseDomain || storefrontDomain}/${userDetail.storefront.slug}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="font-semibold text-violet-600 hover:underline dark:text-violet-400 inline-flex items-center gap-1"
                     >
-                      {storefrontDomain}/{userDetail.storefront.slug}
+                      {(userDetail.storefront as any).baseDomain || storefrontDomain}/{userDetail.storefront.slug}
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </p>

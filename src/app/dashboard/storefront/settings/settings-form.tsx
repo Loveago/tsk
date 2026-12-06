@@ -47,7 +47,7 @@ interface Initial {
 
 export function StorefrontSettingsForm({
   initial,
-  storefrontDomain = "tskdatastore.com",
+  storefrontDomain = "datadgh.com",
   cnameTarget = "tskdatastore.com",
   vpsIp = "2.28.97.253",
 }: {

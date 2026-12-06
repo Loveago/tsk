@@ -15,7 +15,13 @@ const ADMIN_ONLY_PREFIXES = [
   "/admin/packages",
 ];
 
-const STOREFRONT_DOMAIN = (process.env.STOREFRONT_DOMAIN || "tskdatastore.com").toLowerCase();
+const STOREFRONT_DOMAIN = (process.env.STOREFRONT_DOMAIN || "datadgh.com").toLowerCase();
+const LEGACY_STOREFRONT_DOMAINS = (
+  process.env.LEGACY_STOREFRONT_DOMAINS || "tskdatastore.com,tskstore.net"
+)
+  .split(",")
+  .map((d) => d.trim().toLowerCase().replace(/^www\./, ""))
+  .filter(Boolean);
 const ADMIN_CUSTOM_DOMAIN = (process.env.ADMIN_CUSTOM_DOMAIN || "data-deals.com").toLowerCase();
 const MAIN_DOMAIN = (process.env.MAIN_DOMAIN || "tsk05.net").toLowerCase();
 
@@ -68,7 +74,10 @@ export async function middleware(request: NextRequest) {
   const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
   const host = rawHost.split(",")[0].trim().split(":")[0].toLowerCase();
   const isCustomDomain = host === ADMIN_CUSTOM_DOMAIN || host === `www.${ADMIN_CUSTOM_DOMAIN}`;
-  const isStorefrontDomain = host === STOREFRONT_DOMAIN || host === `www.${STOREFRONT_DOMAIN}`;
+  const isStorefrontDomain =
+    host === STOREFRONT_DOMAIN ||
+    host === `www.${STOREFRONT_DOMAIN}` ||
+    LEGACY_STOREFRONT_DOMAINS.some((d) => host === d || host === `www.${d}`);
   const isMainDomain = host === MAIN_DOMAIN || host === `www.${MAIN_DOMAIN}`;
   const isLocalhost =
     host.startsWith("localhost") ||
