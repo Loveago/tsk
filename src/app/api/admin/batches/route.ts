@@ -46,8 +46,7 @@ export async function GET(request: NextRequest) {
       prisma.orderBatch.findMany({
         where,
         orderBy: { createdAt: "desc" },
-        skip: isAll ? 0 : (page - 1) * pageSize,
-        take: pageSize,
+        ...(isAll ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
         include: { user: { select: { id: true, name: true, email: true } } },
       }),
       prisma.orderBatch.count({ where }),

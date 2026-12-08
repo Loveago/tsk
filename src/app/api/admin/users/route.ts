@@ -91,8 +91,7 @@ export async function GET(request: NextRequest) {
       prisma.user.findMany({
         where,
         orderBy: { createdAt: "desc" },
-        skip: isAll ? 0 : (page - 1) * pageSize,
-        take: pageSize,
+        ...(isAll ? {} : { skip: (page - 1) * pageSize, take: pageSize }),
         select: {
           id: true,
           name: true,
