@@ -30,6 +30,7 @@ export default async function StorefrontWalletPage({
     totalWithdrawals,
     approvedSum,
     pending,
+    withdrawalSettings,
   ] = await Promise.all([
     prisma.storefrontWalletTransaction.findMany({
       where: { walletId: wallet.id },
@@ -54,7 +55,24 @@ export default async function StorefrontWalletPage({
       _sum: { amount: true },
     }),
     prisma.storefrontWithdrawal.findFirst({ where: { userId: user.id, status: "PENDING" } }),
+    prisma.systemSetting.findMany({
+      where: {
+        key: {
+          in: [
+            "storefront_min_withdrawal",
+            "storefront_max_withdrawal",
+            "storefront_withdrawal_fee_fixed",
+          ],
+        },
+      },
+    }),
   ]);
+
+  const settingMap = new Map(withdrawalSettings.map((s) => [s.key, s.value]));
+  const parsedMin = parseFloat(settingMap.get("storefront_min_withdrawal") || "50");
+  const minWithdrawalGHS = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : 50;
+  const parsedFee = parseFloat(settingMap.get("storefront_withdrawal_fee_fixed") ?? "1");
+  const feeGHS = Number.isFinite(parsedFee) && parsedFee >= 0 ? parsedFee : 1;
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
@@ -87,6 +105,8 @@ export default async function StorefrontWalletPage({
       <WithdrawalForm
         available={wallet.balance}
         pending={!!pending}
+        minWithdrawalGHS={minWithdrawalGHS}
+        feeGHS={feeGHS}
         pendingDetails={
           pending
             ? {

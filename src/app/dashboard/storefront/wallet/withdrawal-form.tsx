@@ -20,11 +20,15 @@ export function WithdrawalForm({
   pending,
   pendingDetails,
   disabled,
+  minWithdrawalGHS = 50,
+  feeGHS = 1.0,
 }: {
   available: number; // pesewas
   pending: boolean;
   pendingDetails?: PendingWithdrawalInfo | null;
   disabled: boolean;
+  minWithdrawalGHS?: number;
+  feeGHS?: number;
 }) {
   const router = useRouter();
 
@@ -96,8 +100,13 @@ export function WithdrawalForm({
     }
 
     const numAmount = parseFloat(amount || "0");
-    if (numAmount < 50) {
-      setMsg({ kind: "err", text: "Minimum withdrawal amount is GHS 50.00" });
+    if (numAmount < minWithdrawalGHS) {
+      setMsg({ kind: "err", text: `Minimum withdrawal amount is GHS ${minWithdrawalGHS.toFixed(2)}` });
+      return;
+    }
+
+    if (numAmount <= feeGHS) {
+      setMsg({ kind: "err", text: `Withdrawal amount must be greater than the GHS ${feeGHS.toFixed(2)} fee` });
       return;
     }
 
@@ -149,8 +158,9 @@ export function WithdrawalForm({
   const isFormLocked = pending || disabled;
   const isNumberComplete = momoNumber.replace(/\D/g, "").length === 10;
   const numAmount = parseFloat(amount || "0");
-  const feeGHS = 1.0;
   const netPayout = Math.max(0, numAmount - feeGHS);
+  const belowMinimum = numAmount < minWithdrawalGHS;
+  const belowFee = numAmount <= feeGHS;
 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1526]">
@@ -310,7 +320,7 @@ export function WithdrawalForm({
           <input
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="Amount (GHS) — min 50.00"
+            placeholder={`Amount (GHS) — min ${minWithdrawalGHS.toFixed(2)}`}
             inputMode="decimal"
             required
             disabled={!verifiedName || isFormLocked || busy}
@@ -341,11 +351,11 @@ export function WithdrawalForm({
 
       <button
         type="submit"
-        disabled={busy || isFormLocked || !verifiedName || numAmount < 50}
+        disabled={busy || isFormLocked || !verifiedName || belowMinimum || belowFee}
         className={`flex items-center justify-center gap-2 h-11 w-full rounded-xl px-5 text-sm font-bold transition-all shadow-sm ${
           pending
             ? "bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed dark:bg-amber-500/10 dark:text-amber-300 dark:border-amber-500/30"
-            : disabled || !verifiedName || numAmount < 50
+            : disabled || !verifiedName || belowMinimum || belowFee
             ? "bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-slate-800 dark:text-slate-500 shadow-none"
             : "bg-brand-600 text-white hover:bg-brand-500 hover:shadow-brand-500/20"
         }`}
@@ -362,8 +372,10 @@ export function WithdrawalForm({
           </>
         ) : !verifiedName ? (
           <span>Verify Mobile Money Number to Proceed</span>
-        ) : numAmount < 50 ? (
-          <span>Enter Amount (Min GHS 50.00)</span>
+        ) : belowMinimum ? (
+          <span>Enter Amount (Min GHS {minWithdrawalGHS.toFixed(2)})</span>
+        ) : belowFee ? (
+          <span>Amount Must Exceed GHS {feeGHS.toFixed(2)} Fee</span>
         ) : (
           <span>Withdraw GHS {netPayout.toFixed(2)} to {verifiedName}</span>
         )}

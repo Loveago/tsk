@@ -2157,14 +2157,15 @@ export default function AdminSettingsPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="space-y-1.5">
-                  <Label>Withdrawal Fee Percent (%)</Label>
+                  <Label>Min Single Withdrawal (GHS)</Label>
                   <Input
                     type="number"
-                    value={settings.storefront_withdrawal_fee_percent ?? "0"}
-                    onChange={(e) => setSettings((s) => ({ ...s, storefront_withdrawal_fee_percent: e.target.value }))}
-                    placeholder="0"
+                    step="0.01"
+                    value={settings.storefront_min_withdrawal ?? "50.00"}
+                    onChange={(e) => setSettings((s) => ({ ...s, storefront_min_withdrawal: e.target.value }))}
+                    placeholder="50.00"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -2174,6 +2175,25 @@ export default function AdminSettingsPage() {
                     value={settings.storefront_max_withdrawal ?? "10000"}
                     onChange={(e) => setSettings((s) => ({ ...s, storefront_max_withdrawal: e.target.value }))}
                     placeholder="10000"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Fixed Withdrawal Fee (GHS)</Label>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    value={settings.storefront_withdrawal_fee_fixed ?? "1.00"}
+                    onChange={(e) => setSettings((s) => ({ ...s, storefront_withdrawal_fee_fixed: e.target.value }))}
+                    placeholder="1.00"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Withdrawal Fee Percent (%)</Label>
+                  <Input
+                    type="number"
+                    value={settings.storefront_withdrawal_fee_percent ?? "0"}
+                    onChange={(e) => setSettings((s) => ({ ...s, storefront_withdrawal_fee_percent: e.target.value }))}
+                    placeholder="0"
                   />
                 </div>
               </div>

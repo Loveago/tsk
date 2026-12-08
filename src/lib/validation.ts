@@ -379,6 +379,7 @@ export const settingsSchema = z.object({
   
   // Wallet & Withdrawals
   storefront_max_withdrawal: z.string().max(20).optional(),
+  storefront_withdrawal_fee_fixed: z.string().max(10).optional(),
   storefront_withdrawal_fee_percent: z.string().max(10).optional(),
   storefront_withdrawal_enabled: z.enum(["true", "false"]).optional(),
   storefront_auto_approve_withdrawal: z.enum(["true", "false"]).optional(),
