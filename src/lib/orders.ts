@@ -556,6 +556,19 @@ export async function changeOrderStatus(
   const target = normalizeOrderStatus(next);
   if (order.status === target) return { changed: false };
 
+  const hadClickyfiedRef = Boolean(
+    order.clickyfiedBatchId ||
+      order.providerReference?.startsWith("CLICKYFIED:") ||
+      order.providerReference?.startsWith("CLICKYFIED_CLAIMED:") ||
+      order.providerReference?.startsWith("CLICKYFIED_MANUAL_HOLD")
+  );
+  const hadProviderRef = Boolean(
+    hadClickyfiedRef ||
+      order.providerReference?.startsWith("GHCONNECT:") ||
+      order.providerReference?.startsWith("BIGWIN:") ||
+      order.providerReference?.startsWith("ADH:")
+  );
+
   const { allowed, override } = canTransition(order.status, target);
   if (!allowed && !opts.force) {
     throw new Error(
@@ -576,7 +589,19 @@ export async function changeOrderStatus(
         status: target,
         // The 24h "Not Received" reporting window starts at completion (§3)
         ...(target === "SUCCESS" ? { completedAt: new Date() } : {}),
-        ...(target === "PENDING" ? { exportBatchId: null, providerReference: null } : {}),
+        ...(target === "PENDING"
+          ? {
+              exportBatchId: null,
+              clickyfiedBatchId: null,
+              // Never clear providerReference back to null if Clickify already received this order —
+              // hold it in manual mode so the auto-batch runner cannot re-dispatch it.
+              providerReference: hadClickyfiedRef
+                ? "CLICKYFIED_MANUAL_HOLD:ADMIN_RESET"
+                : hadProviderRef
+                ? order.providerReference
+                : null,
+            }
+          : {}),
         failureReason: target === "FAILED" ? reason || order.failureReason : null,
       },
     }),
@@ -798,7 +823,34 @@ export async function bulkChangeOrderStatus(
   let applied = 0;
   let skipped = 0;
   let overrideRequired = false;
+  const target = normalizeOrderStatus(next);
+  const protectedIds = new Set<number>();
+  if (target === "PENDING" && orderIds.length > 0) {
+    // Guard against accidental bulk "Select All -> Pending" resetting completed or already-dispatched orders
+    const existingRows = await prisma.order.findMany({
+      where: { id: { in: orderIds } },
+      select: { id: true, status: true, providerReference: true, clickyfiedBatchId: true },
+    });
+    for (const row of existingRows) {
+      const hasLiveProvider = Boolean(
+        row.clickyfiedBatchId ||
+          row.providerReference?.startsWith("CLICKYFIED:") ||
+          row.providerReference?.startsWith("CLICKYFIED_CLAIMED:") ||
+          row.providerReference?.startsWith("GHCONNECT:") ||
+          row.providerReference?.startsWith("BIGWIN:") ||
+          row.providerReference?.startsWith("ADH:")
+      );
+      if (row.status === "SUCCESS" || hasLiveProvider) {
+        protectedIds.add(row.id);
+      }
+    }
+  }
+
   for (const id of orderIds) {
+    if (protectedIds.has(id)) {
+      skipped += 1;
+      continue;
+    }
     try {
       const result = await changeOrderStatus(id, next, reason, actor, {
         ...opts,
