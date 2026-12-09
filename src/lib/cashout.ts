@@ -290,18 +290,70 @@ export async function settleCashoutFromSms(input: {
     return { ok: true, status: "ALREADY_SETTLED", transactionId: txRef };
   }
 
-  // Match an awaiting transaction by amount (oldest first)
+  const CASHOUT_MATCH_WINDOW_MS = 10 * 60 * 1000;
+  const cutoff = new Date(Date.now() - CASHOUT_MATCH_WINDOW_MS);
+
+  // Expire stale awaiting/pulled requests older than 10 minutes so old uncompleted
+  // requests can never hijack a newer deposit of the same amount.
+  await prisma.cashoutRequest
+    .updateMany({
+      where: {
+        status: { in: ["AWAITING_SETTLEMENT", "PULLED"] },
+        createdAt: { lt: cutoff },
+      },
+      data: {
+        status: "FAILED",
+        reportText: "Expired after 10 minutes without MoMo confirmation",
+      },
+    })
+    .catch(() => {});
+
+  // Match an active awaiting transaction within the 10-minute window (newest first)
   const candidates = await prisma.cashoutRequest.findMany({
     where: {
       status: { in: ["AWAITING_SETTLEMENT", "PULLED"] },
+      createdAt: { gte: cutoff },
     },
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
     take: 50,
+    include: {
+      user: { select: { name: true } },
+    },
   });
 
-  const matched = candidates.find(
+  const amountMatches = candidates.filter(
     (c) => Math.abs(c.amount - parsed.amount!) <= 0.01
   );
+
+  let matched: (typeof candidates)[number] | undefined;
+  if (amountMatches.length === 1) {
+    matched = amountMatches[0];
+  } else if (amountMatches.length > 1) {
+    // Disambiguate multiple same-amount requests in the 10-min window using SMS customer name
+    const smsNameMatch = input.body.match(/\bfor\s+([A-Za-z][A-Za-z\s.'-]{1,60}?)(?:\.|Current|Available|Financial|$)/i);
+    const smsTokens = (smsNameMatch?.[1] || "")
+      .toUpperCase()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+    if (smsTokens.length > 0) {
+      const nameScored = amountMatches
+        .map((c) => {
+          const userTokens = (c.user?.name || "")
+            .toUpperCase()
+            .split(/\s+/)
+            .filter((t) => t.length >= 2);
+          const overlap = userTokens.filter((ut) => smsTokens.includes(ut)).length;
+          return { candidate: c, overlap };
+        })
+        .filter((s) => s.overlap > 0)
+        .sort((a, b) => b.overlap - a.overlap);
+
+      if (nameScored.length === 1 || (nameScored.length > 1 && nameScored[0].overlap > nameScored[1].overlap)) {
+        matched = nameScored[0].candidate;
+      }
+    }
+    // If still ambiguous, leave unmatched -> stored in IncomingMomoTransaction for Tx ID claim
+  }
 
   if (!matched) {
     // Store in IncomingMomoTransaction so user can still claim by Transaction ID or admin can reconcile
