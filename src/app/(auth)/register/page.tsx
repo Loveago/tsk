@@ -146,7 +146,8 @@ function RegisterForm() {
     router.refresh();
   };
 
-  const hasFee = signupFee?.enabled && signupFee.amount > 0;
+  const hasRef = Boolean(searchParams.get("ref")?.trim());
+  const hasFee = Boolean(signupFee?.enabled && signupFee.amount > 0 && !hasRef);
 
   return (
     <AuthShell title="Create your account" subtitle="Start sending data bundles in minutes">
@@ -204,10 +205,10 @@ function RegisterForm() {
               <div className="flex items-center justify-between">
                 <span className="font-bold text-xs flex items-center gap-1.5 text-brand-700 dark:text-brand-300">
                   <CreditCard className="h-4 w-4" />
-                  {signupFee.description || "Account Activation Fee"}
+                  {signupFee?.description || "Account Activation Fee"}
                 </span>
                 <span className="rounded-full bg-brand-600 px-2.5 py-0.5 text-xs font-black text-white dark:bg-brand-500">
-                  GHS {signupFee.amount.toFixed(2)}
+                  GHS {signupFee?.amount.toFixed(2)}
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -296,13 +297,18 @@ function RegisterForm() {
               <span className="font-mono font-semibold uppercase">
                 {searchParams.get("ref")}
               </span>
+              {signupFee?.enabled && signupFee.amount > 0 && (
+                <span className="ml-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                  • Activation fee waived (Free)
+                </span>
+              )}
             </div>
           )}
 
           <Button type="submit" className="w-full" disabled={isSubmitting}>
             {isSubmitting ? (
               <Spinner />
-            ) : hasFee ? (
+            ) : hasFee && signupFee ? (
               `Create Account & Pay GHS ${signupFee.amount.toFixed(2)}`
             ) : (
               "Create account"

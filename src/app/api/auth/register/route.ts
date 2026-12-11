@@ -50,9 +50,10 @@ export async function POST(request: NextRequest) {
       return apiError(403, "New user registration is currently closed by administrator.");
     }
 
+    const referredById = await resolveAffiliateOwnerId(input.referralCode);
     const assignedRole = defaultRoleSetting?.value === "RESELLER" ? "RESELLER" : "USER";
     const feeAmount = parseFloat(feeAmountSetting?.value || "0") || 0;
-    const isFeeEnabled = feeEnabledSetting?.value === "true" && feeAmount > 0;
+    const isFeeEnabled = feeEnabledSetting?.value === "true" && feeAmount > 0 && !referredById;
 
     if (isFeeEnabled) {
       if (!(await isPaystackConfigured())) {
@@ -75,7 +76,6 @@ export async function POST(request: NextRequest) {
     const passwordHash = await bcrypt.hash(input.password, 10);
     const defaultProfileId = await getDefaultProfileId();
     const normalizedPhone = normalizeGhanaPhoneNumber(input.phone);
-    const referredById = await resolveAffiliateOwnerId(input.referralCode);
     const newAffiliateCode = await generateUniqueAffiliateCode(input.name);
 
     if (isFeeEnabled) {
@@ -181,19 +181,34 @@ export async function POST(request: NextRequest) {
 
     // Perform registration and signup code usage inside a transaction
     const { user, usedCode } = await prisma.$transaction(async (tx) => {
-      const newUser = await tx.user.create({
-        data: {
-          name: input.name,
-          email: input.email.toLowerCase(),
-          phone: normalizedPhone,
-          passwordHash,
-          role: assignedRole,
-          status: "ACTIVE",
-          pricingProfileId: defaultProfileId,
-          affiliateCode: newAffiliateCode,
-          referredById,
-        },
-      });
+      const newUser =
+        existing && existing.status === "PENDING_PAYMENT"
+          ? await tx.user.update({
+              where: { id: existing.id },
+              data: {
+                name: input.name,
+                phone: normalizedPhone,
+                passwordHash,
+                role: assignedRole,
+                status: "ACTIVE",
+                pricingProfileId: defaultProfileId,
+                ...(referredById && !existing.referredById ? { referredById } : {}),
+                ...(!existing.affiliateCode ? { affiliateCode: newAffiliateCode } : {}),
+              },
+            })
+          : await tx.user.create({
+              data: {
+                name: input.name,
+                email: input.email.toLowerCase(),
+                phone: normalizedPhone,
+                passwordHash,
+                role: assignedRole,
+                status: "ACTIVE",
+                pricingProfileId: defaultProfileId,
+                affiliateCode: newAffiliateCode,
+                referredById,
+              },
+            });
 
       let codeResult: { signupCodeId: string; code: string } | null = null;
       if (codeProvided && mode !== "DISABLED") {
