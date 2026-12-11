@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { sendOrdersSchema } from "@/lib/validation";
-import { createOrder, isOrderProcessingHalted, isNetworkOrdersPaused, verifyUserPricingProfileActive } from "@/lib/orders";
+import { createOrder, isOrderProcessingHalted, isNetworkOrdersPaused, verifyUserPricingProfileActive, resolveUserWholesalePrice } from "@/lib/orders";
 import {
   validateMtnOrderRecipient,
   isMtnVerificationEnabled,
@@ -218,6 +218,17 @@ export async function POST(request: NextRequest) {
     const packages = await prisma.dataPackage.findMany({ where: { active: true } });
     const pkgMap = new Map(packages.map((p) => [`${p.network.toUpperCase()}:${p.gbAmount}`, p]));
 
+    const affPriceMap = new Map<string, number>();
+    if (user.referredById) {
+      const affRows = await prisma.affiliatePackagePrice.findMany({
+        where: { agentId: user.referredById },
+        select: { packageId: true, priceGHS: true },
+      });
+      for (const row of affRows) {
+        if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
+      }
+    }
+
     let total = 0;
     const priced: Array<(typeof deduplicatedOrders)[number] & { price: number; packageId?: string }> = [];
     for (const o of deduplicatedOrders) {
@@ -225,19 +236,23 @@ export async function POST(request: NextRequest) {
       const pkg = pkgMap.get(`${netUpper}:${o.gbAmount}`);
 
       let price: number | null = null;
-      if (profileNetworkRates && Array.isArray(profileNetworkRates[netUpper])) {
-        const match = profileNetworkRates[netUpper].find((t) => t.gbAmount === o.gbAmount);
-        if (match && typeof match.priceGHS === "number" && match.priceGHS > 0) {
-          price = match.priceGHS;
+      if (pkg && affPriceMap.has(pkg.id)) {
+        price = await resolveUserWholesalePrice(user, pkg);
+      } else {
+        if (profileNetworkRates && Array.isArray(profileNetworkRates[netUpper])) {
+          const match = profileNetworkRates[netUpper].find((t) => t.gbAmount === o.gbAmount);
+          if (match && typeof match.priceGHS === "number" && match.priceGHS > 0) {
+            price = match.priceGHS;
+          }
         }
-      }
-      if (price == null && isCustomProfile && priceMap.has(o.gbAmount)) {
-        const customP = priceMap.get(o.gbAmount);
-        if (typeof customP === "number" && customP > 0) price = customP;
-      }
-      if (price == null) {
-        const fallback = pkg?.retailPriceGHS ?? priceMap.get(o.gbAmount) ?? null;
-        if (typeof fallback === "number" && fallback > 0) price = fallback;
+        if (price == null && isCustomProfile && priceMap.has(o.gbAmount)) {
+          const customP = priceMap.get(o.gbAmount);
+          if (typeof customP === "number" && customP > 0) price = customP;
+        }
+        if (price == null) {
+          const fallback = pkg?.retailPriceGHS ?? priceMap.get(o.gbAmount) ?? null;
+          if (typeof fallback === "number" && fallback > 0) price = fallback;
+        }
       }
 
       if (price == null || price <= 0) {
@@ -535,14 +550,15 @@ export async function POST(request: NextRequest) {
       }),
     });
 
-    // Distribute multi-tier affiliate commissions (async, non-blocking)
-    import("@/lib/affiliate")
-      .then(async ({ distributeAffiliateCommissions }) => {
-        for (const o of created) {
-          await distributeAffiliateCommissions(o.id);
-        }
-      })
-      .catch((err) => console.error("[Affiliate] Commission distribution error:", err));
+    // Distribute multi-tier affiliate commissions (must await on serverless so Vercel doesn't freeze before completion)
+    try {
+      const { distributeAffiliateCommissions } = await import("@/lib/affiliate");
+      for (const o of created) {
+        await distributeAffiliateCommissions(o.id);
+      }
+    } catch (err) {
+      console.error("[Affiliate] Commission distribution error:", err);
+    }
 
     // If automated provider routing is enabled (or Clickify sandbox is active), dispatch to assigned APIs
     try {

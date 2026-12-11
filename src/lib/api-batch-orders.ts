@@ -746,13 +746,14 @@ export async function handleBatchOrderSubmission({
 
   // Distribute multi-tier affiliate commissions
   if (!authContext.isSandbox) {
-    import("@/lib/affiliate")
-      .then(async ({ distributeAffiliateCommissions }) => {
-        for (const o of result.createdOrders) {
-          await distributeAffiliateCommissions(o.id);
-        }
-      })
-      .catch((err) => console.error("[Affiliate] Batch order commission error:", err));
+    try {
+      const { distributeAffiliateCommissions } = await import("@/lib/affiliate");
+      for (const o of result.createdOrders) {
+        await distributeAffiliateCommissions(o.id);
+      }
+    } catch (err) {
+      console.error("[Affiliate] Batch order commission error:", err);
+    }
   }
 
   // 7. Dispatch Webhook Event (asynchronously)

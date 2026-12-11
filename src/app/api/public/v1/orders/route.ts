@@ -258,6 +258,14 @@ export async function POST(request: NextRequest) {
       return fail(request, keyId, endpoint, 500, "Failed to create order");
     }
 
+    // Distribute multi-tier affiliate commissions
+    try {
+      const { distributeAffiliateCommissions } = await import("@/lib/affiliate");
+      await distributeAffiliateCommissions(order.id);
+    } catch (err) {
+      console.error("[Affiliate] public/v1 order commission error:", err);
+    }
+
     // Automatically dispatch to configured provider API (or Clickify sandbox)
     try {
       const { getProviderRoutingConfig, dispatchOrder, shouldAutoDispatch } = await import("@/lib/provider-apis/router");

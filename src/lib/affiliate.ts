@@ -141,14 +141,49 @@ export async function distributeAffiliateCommissions(orderId: number): Promise<v
     });
 
     const diff = round2(currentSubAgentCost - parentCost);
-    if (diff > 0) {
+    const diffPesewas = Math.round(diff * 100);
+    if (diff > 0 && diffPesewas > 0) {
       const ref = `AFF-ORDER-${order.id}-T${tierLevel}`;
-      await prisma.$transaction([
-        prisma.user.update({
+      const desc = `Tier ${tierLevel} affiliate commission from ${order.user.name || order.user.email} on Order #${order.id} (${order.network} ${order.gbAmount}GB)`;
+
+      await prisma.$transaction(async (tx) => {
+        const existingWallet = await tx.storefrontWallet.findUnique({
+          where: { userId: parent.id },
+        });
+        const walletBefore = existingWallet?.balance ?? 0;
+        const walletAfter = walletBefore + diffPesewas;
+
+        const wallet = existingWallet
+          ? await tx.storefrontWallet.update({
+              where: { id: existingWallet.id },
+              data: { balance: { increment: diffPesewas } },
+            })
+          : await tx.storefrontWallet.create({
+              data: {
+                userId: parent.id,
+                balance: diffPesewas,
+                pendingBalance: 0,
+              },
+            });
+
+        await tx.storefrontWalletTransaction.create({
+          data: {
+            walletId: wallet.id,
+            type: "COMMISSION",
+            amount: diffPesewas,
+            balanceBefore: walletBefore,
+            balanceAfter: walletAfter,
+            reference: ref,
+            description: desc,
+          },
+        });
+
+        await tx.user.update({
           where: { id: parent.id },
           data: { affiliateBalance: { increment: diff } },
-        }),
-        prisma.affiliateCommission.create({
+        });
+
+        await tx.affiliateCommission.create({
           data: {
             beneficiaryId: parent.id,
             sourceUserId: order.userId,
@@ -160,18 +195,8 @@ export async function distributeAffiliateCommissions(orderId: number): Promise<v
             amount: diff,
             status: "PAID",
           },
-        }),
-        prisma.walletTransaction.create({
-          data: {
-            userId: parent.id,
-            type: "AFFILIATE_COMMISSION",
-            amount: diff,
-            status: "APPROVED",
-            reference: ref,
-            note: `Tier ${tierLevel} affiliate commission from ${order.user.name || order.user.email} on Order #${order.id} (${order.network} ${order.gbAmount}GB)`,
-          },
-        }),
-      ]);
+        });
+      });
     }
 
     currentSubAgentCost = parentCost;
@@ -190,32 +215,48 @@ export async function reverseAffiliateCommissions(orderId: number): Promise<void
 
   for (const comm of commissions) {
     const revRef = `AFF-REV-${orderId}-T${comm.tierLevel}`;
-    const alreadyReversed = await prisma.walletTransaction.findFirst({
-      where: { userId: comm.beneficiaryId, reference: revRef },
-      select: { id: true },
-    });
-    if (alreadyReversed) continue;
+    const revPesewas = Math.round(comm.amount * 100);
 
-    await prisma.$transaction([
-      prisma.affiliateCommission.update({
+    await prisma.$transaction(async (tx) => {
+      await tx.affiliateCommission.update({
         where: { id: comm.id },
         data: { status: "REVERSED" },
-      }),
-      prisma.user.update({
+      });
+
+      await tx.user.update({
         where: { id: comm.beneficiaryId },
         data: { affiliateBalance: { decrement: comm.amount } },
-      }),
-      prisma.walletTransaction.create({
-        data: {
-          userId: comm.beneficiaryId,
-          type: "AFFILIATE_REVERSAL",
-          amount: -comm.amount,
-          status: "APPROVED",
-          reference: revRef,
-          note: `Reversal of Tier ${comm.tierLevel} affiliate commission for Order #${orderId}`,
-        },
-      }),
-    ]);
+      });
+
+      const wallet = await tx.storefrontWallet.findUnique({
+        where: { userId: comm.beneficiaryId },
+      });
+      if (wallet && revPesewas > 0) {
+        const alreadyRev = await tx.storefrontWalletTransaction.findFirst({
+          where: { walletId: wallet.id, reference: revRef },
+          select: { id: true },
+        });
+        if (!alreadyRev) {
+          const walletBefore = wallet.balance;
+          const walletAfter = Math.max(0, walletBefore - revPesewas);
+          await tx.storefrontWallet.update({
+            where: { id: wallet.id },
+            data: { balance: walletAfter },
+          });
+          await tx.storefrontWalletTransaction.create({
+            data: {
+              walletId: wallet.id,
+              type: "COMMISSION_REVERSAL",
+              amount: -revPesewas,
+              balanceBefore: walletBefore,
+              balanceAfter: walletAfter,
+              reference: revRef,
+              description: `Reversal of Tier ${comm.tierLevel} affiliate commission for Order #${orderId}`,
+            },
+          });
+        }
+      }
+    });
   }
 }
 
@@ -247,14 +288,17 @@ export async function getAgentAffiliateOverview(agentId: string) {
       id: true,
       balance: true,
       affiliateBalance: true,
+      storefrontWallet: { select: { balance: true } },
     },
   });
   if (!user) throw new Error("User not found");
 
+  const storefrontBalanceGHS = round2((user.storefrontWallet?.balance ?? 0) / 100);
   const heldAffiliateBalance = await getAgentHeldAffiliateBalance(agentId);
+  const effectiveAffiliateBal = Math.min(user.affiliateBalance || 0, storefrontBalanceGHS);
   const availableAffiliateBalance = Math.max(
     0,
-    round2((user.affiliateBalance || 0) - heldAffiliateBalance)
+    round2(effectiveAffiliateBal - heldAffiliateBalance)
   );
 
   // Direct sub-agents (Tier 1) + multi-tier downline (up to MAX_AFFILIATE_TIERS)
@@ -533,15 +577,22 @@ export async function requestAffiliateWithdrawal(
 
   const user = await prisma.user.findUnique({
     where: { id: agentId },
-    select: { id: true, name: true, affiliateBalance: true },
+    select: {
+      id: true,
+      name: true,
+      affiliateBalance: true,
+      storefrontWallet: { select: { id: true, balance: true } },
+    },
   });
   if (!user) throw new Error("User not found");
 
+  const storefrontBalanceGHS = round2((user.storefrontWallet?.balance ?? 0) / 100);
   const heldBalance = await getAgentHeldAffiliateBalance(agentId);
-  const available = Math.max(0, round2((user.affiliateBalance || 0) - heldBalance));
+  const effectiveAffiliateBal = Math.min(user.affiliateBalance || 0, storefrontBalanceGHS);
+  const available = Math.max(0, round2(effectiveAffiliateBal - heldBalance));
 
   if (amount > available) {
-    if (amount <= (user.affiliateBalance || 0)) {
+    if (amount <= effectiveAffiliateBal) {
       throw new Error(
         `GHS ${heldBalance.toFixed(2)} of your affiliate balance is within the 24-hour dispute hold window. Available to withdraw: GHS ${available.toFixed(2)}.`
       );
@@ -555,10 +606,11 @@ export async function requestAffiliateWithdrawal(
     .toString(36)
     .substring(2, 6)
     .toUpperCase()}`;
+  const amountPesewas = Math.round(amount * 100);
 
   if (input.payoutMethod === "MAIN_WALLET") {
-    const [withdrawal] = await prisma.$transaction([
-      prisma.affiliateWithdrawal.create({
+    return prisma.$transaction(async (tx) => {
+      const withdrawal = await tx.affiliateWithdrawal.create({
         data: {
           userId: agentId,
           amount,
@@ -567,29 +619,48 @@ export async function requestAffiliateWithdrawal(
           payoutMethod: "MAIN_WALLET",
           status: "APPROVED",
           reference: ref,
-          note: "Instant transfer from Affiliate Wallet to Main Wallet",
+          note: "Instant transfer from Affiliate/Storefront Wallet to Main Wallet",
           processedAt: new Date(),
         },
-      }),
-      prisma.user.update({
+      });
+      await tx.user.update({
         where: { id: agentId },
         data: {
           affiliateBalance: { decrement: amount },
           balance: { increment: amount },
         },
-      }),
-      prisma.walletTransaction.create({
+      });
+      if (user.storefrontWallet && amountPesewas > 0) {
+        const before = user.storefrontWallet.balance;
+        const after = Math.max(0, before - amountPesewas);
+        await tx.storefrontWallet.update({
+          where: { id: user.storefrontWallet.id },
+          data: { balance: after },
+        });
+        await tx.storefrontWalletTransaction.create({
+          data: {
+            walletId: user.storefrontWallet.id,
+            type: "WITHDRAWAL",
+            amount: -amountPesewas,
+            balanceBefore: before,
+            balanceAfter: after,
+            reference: ref,
+            description: `Transferred GHS ${amount.toFixed(2)} to Main Wallet`,
+          },
+        });
+      }
+      await tx.walletTransaction.create({
         data: {
           userId: agentId,
           type: "AFFILIATE_TRANSFER",
           amount,
           status: "APPROVED",
           reference: ref,
-          note: `Transferred GHS ${amount.toFixed(2)} from Affiliate Wallet to Main Wallet`,
+          note: `Transferred GHS ${amount.toFixed(2)} from Affiliate/Storefront Wallet to Main Wallet`,
         },
-      }),
-    ]);
-    return withdrawal;
+      });
+      return withdrawal;
+    });
   }
 
   // MOMO payout: check no other pending MoMo withdrawal
@@ -601,8 +672,8 @@ export async function requestAffiliateWithdrawal(
     throw new Error("You already have a pending affiliate MoMo withdrawal awaiting approval");
   }
 
-  const [withdrawal] = await prisma.$transaction([
-    prisma.affiliateWithdrawal.create({
+  return prisma.$transaction(async (tx) => {
+    const withdrawal = await tx.affiliateWithdrawal.create({
       data: {
         userId: agentId,
         amount,
@@ -616,14 +687,32 @@ export async function requestAffiliateWithdrawal(
         reference: ref,
         note: `Affiliate MoMo payout request (${input.network} ${input.momoNumber})`,
       },
-    }),
-    prisma.user.update({
+    });
+    await tx.user.update({
       where: { id: agentId },
       data: { affiliateBalance: { decrement: amount } },
-    }),
-  ]);
-
-  return withdrawal;
+    });
+    if (user.storefrontWallet && amountPesewas > 0) {
+      const before = user.storefrontWallet.balance;
+      const after = Math.max(0, before - amountPesewas);
+      await tx.storefrontWallet.update({
+        where: { id: user.storefrontWallet.id },
+        data: { balance: after },
+      });
+      await tx.storefrontWalletTransaction.create({
+        data: {
+          walletId: user.storefrontWallet.id,
+          type: "WITHDRAWAL",
+          amount: -amountPesewas,
+          balanceBefore: before,
+          balanceAfter: after,
+          reference: ref,
+          description: `Affiliate MoMo payout request (${input.network} ${input.momoNumber})`,
+        },
+      });
+    }
+    return withdrawal;
+  });
 }
 
 /**
@@ -792,9 +881,10 @@ export async function processAdminAffiliateWithdrawal(
     });
   }
 
-  // REJECT: refund affiliateBalance
-  const [updated] = await prisma.$transaction([
-    prisma.affiliateWithdrawal.update({
+  // REJECT: refund affiliateBalance & StorefrontWallet
+  const refundPesewas = Math.round(wd.amount * 100);
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.affiliateWithdrawal.update({
       where: { id: withdrawalId },
       data: {
         status: "REJECTED",
@@ -802,11 +892,33 @@ export async function processAdminAffiliateWithdrawal(
         processedAt: new Date(),
         adminNote: opts.adminNote || "Rejected by admin",
       },
-    }),
-    prisma.user.update({
+    });
+    await tx.user.update({
       where: { id: wd.userId },
       data: { affiliateBalance: { increment: wd.amount } },
-    }),
-  ]);
-  return updated;
+    });
+    const wallet = await tx.storefrontWallet.findUnique({
+      where: { userId: wd.userId },
+    });
+    if (wallet && refundPesewas > 0) {
+      const before = wallet.balance;
+      const after = before + refundPesewas;
+      await tx.storefrontWallet.update({
+        where: { id: wallet.id },
+        data: { balance: after },
+      });
+      await tx.storefrontWalletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          type: "WITHDRAWAL_REVERSAL",
+          amount: refundPesewas,
+          balanceBefore: before,
+          balanceAfter: after,
+          reference: wd.reference,
+          description: `Refund for rejected affiliate withdrawal (${wd.reference || wd.id})`,
+        },
+      });
+    }
+    return updated;
+  });
 }
