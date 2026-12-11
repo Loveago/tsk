@@ -647,6 +647,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Distribute multi-tier affiliate commissions
+    if (!authContext.isSandbox) {
+      import("@/lib/affiliate")
+        .then(({ distributeAffiliateCommissions }) => distributeAffiliateCommissions(createdOrder.id))
+        .catch((err) => console.error("[Affiliate] v1 order commission error:", err));
+    }
+
     // Dispatch order.created webhook event
     dispatchWebhookEvent(
       authContext.userId,

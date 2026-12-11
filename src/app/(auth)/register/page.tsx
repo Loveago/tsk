@@ -112,10 +112,14 @@ function RegisterForm() {
 
   const onSubmit = async (data: RegisterInput) => {
     setServerError(null);
+    const refCode = searchParams.get("ref")?.trim() || "";
     const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify({
+        ...data,
+        ...(refCode ? { referralCode: refCode } : {}),
+      }),
     });
     const json = await res.json();
     if (!res.ok) {
@@ -283,6 +287,15 @@ function RegisterForm() {
               {errors.signupCode && (
                 <p className="text-xs text-red-600">{errors.signupCode.message}</p>
               )}
+            </div>
+          )}
+
+          {searchParams.get("ref") && (
+            <div className="rounded-lg border border-brand-200 bg-brand-50/70 px-3 py-2 text-xs text-brand-700 dark:border-brand-800 dark:bg-brand-950/40 dark:text-brand-300">
+              Invited by partner code:{" "}
+              <span className="font-mono font-semibold uppercase">
+                {searchParams.get("ref")}
+              </span>
             </div>
           )}
 

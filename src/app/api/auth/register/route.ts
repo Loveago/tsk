@@ -11,6 +11,7 @@ import { getDefaultProfileId } from "@/lib/orders";
 import { getSignupCodeMode, applySignupCodeInTx, validateSignupCode } from "@/lib/signup-codes";
 import { isPaystackConfigured, initializeTransaction } from "@/lib/paystack";
 import { normalizeGhanaPhoneNumber } from "@/lib/phone-utils";
+import { generateUniqueAffiliateCode, resolveAffiliateOwnerId } from "@/lib/affiliate";
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,6 +75,8 @@ export async function POST(request: NextRequest) {
     const passwordHash = await bcrypt.hash(input.password, 10);
     const defaultProfileId = await getDefaultProfileId();
     const normalizedPhone = normalizeGhanaPhoneNumber(input.phone);
+    const referredById = await resolveAffiliateOwnerId(input.referralCode);
+    const newAffiliateCode = await generateUniqueAffiliateCode(input.name);
 
     if (isFeeEnabled) {
       const { user, usedCode } = await prisma.$transaction(async (tx) => {
@@ -87,6 +90,8 @@ export async function POST(request: NextRequest) {
               passwordHash,
               pricingProfileId: defaultProfileId,
               role: assignedRole,
+              ...(referredById && !existing.referredById ? { referredById } : {}),
+              ...(!existing.affiliateCode ? { affiliateCode: newAffiliateCode } : {}),
             },
           });
         } else {
@@ -99,6 +104,8 @@ export async function POST(request: NextRequest) {
               role: assignedRole,
               status: "PENDING_PAYMENT",
               pricingProfileId: defaultProfileId,
+              affiliateCode: newAffiliateCode,
+              referredById,
             },
           });
         }
@@ -183,6 +190,8 @@ export async function POST(request: NextRequest) {
           role: assignedRole,
           status: "ACTIVE",
           pricingProfileId: defaultProfileId,
+          affiliateCode: newAffiliateCode,
+          referredById,
         },
       });
 

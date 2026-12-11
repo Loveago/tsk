@@ -73,6 +73,8 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
       phone: true,
       tokenVersion: true,
       pricingProfileId: true,
+      affiliateCode: true,
+      referredById: true,
     },
   });
 
@@ -91,6 +93,8 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
     overdraftLimit: user.overdraftLimit,
     phone: user.phone,
     pricingProfileId: user.pricingProfileId,
+    affiliateCode: user.affiliateCode,
+    referredById: user.referredById,
   };
 });
 

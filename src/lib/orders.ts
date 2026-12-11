@@ -10,6 +10,7 @@ import {
 } from "./types";
 
 import { validateMtnOrderRecipient } from "./mtn-verification";
+import { reverseAffiliateCommissions } from "./affiliate";
 
 export async function getSetting(key: string, fallback = ""): Promise<string> {
   try {
@@ -244,9 +245,56 @@ export async function getEffectivePricingProfileForUser(
 }
 
 export async function resolveUserWholesalePrice(
-  userIdOrUser: string | { id?: string; role?: string; pricingProfileId?: string | null },
-  pkg: { gbAmount: number; network: string; retailPriceGHS?: number | null }
+  userIdOrUser:
+    | string
+    | { id?: string; role?: string; pricingProfileId?: string | null; referredById?: string | null },
+  pkg: { id?: string; gbAmount: number; network: string; retailPriceGHS?: number | null },
+  depth = 0
 ): Promise<number> {
+  // Check affiliate parent custom pricing first (max depth 5)
+  if (depth < 5) {
+    const userId = typeof userIdOrUser === "string" ? userIdOrUser : userIdOrUser.id;
+    let referredById =
+      typeof userIdOrUser === "string" ? undefined : userIdOrUser.referredById;
+
+    if (userId && referredById === undefined) {
+      const u = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { referredById: true },
+      });
+      referredById = u?.referredById ?? null;
+    }
+
+    if (referredById) {
+      const parentCost = await resolveUserWholesalePrice(referredById, pkg, depth + 1);
+      let pkgId = pkg.id;
+      if (!pkgId) {
+        const foundPkg = await prisma.dataPackage.findUnique({
+          where: {
+            network_gbAmount: { network: pkg.network, gbAmount: pkg.gbAmount },
+          },
+          select: { id: true },
+        });
+        pkgId = foundPkg?.id;
+      }
+
+      if (pkgId) {
+        const affPrice = await prisma.affiliatePackagePrice.findUnique({
+          where: {
+            agentId_packageId: {
+              agentId: referredById,
+              packageId: pkgId,
+            },
+          },
+          select: { priceGHS: true },
+        });
+        if (affPrice && affPrice.priceGHS > 0) {
+          return Math.max(parentCost, affPrice.priceGHS);
+        }
+      }
+    }
+  }
+
   const status = await verifyUserPricingProfileActive(userIdOrUser);
   if (!status.allowed) {
     throw new Error(
@@ -624,6 +672,12 @@ export async function changeOrderStatus(
   // Storefront commission lifecycle (§25/§38): release on SUCCESS, reverse on
   // refund/failure. No-op for ordinary orders.
   await syncCommissionForOrder(orderId, target);
+
+  if (target === "REFUNDED" || target === "FAILED" || target === "CANCELLED") {
+    await reverseAffiliateCommissions(orderId).catch((err) =>
+      console.error("[Affiliate] Commission reversal error:", err)
+    );
+  }
 
   // If order is REFUNDED, FAILED, or CANCELLED:
   // Ordinary orders (WEB / API): refund to user's wallet balance if not already refunded.

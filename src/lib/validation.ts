@@ -27,6 +27,7 @@ export const registerSchema = z.object({
     .min(8, "Password must be at least 8 characters")
     .max(72, "Password is too long"),
   signupCode: z.string().trim().max(60).optional().or(z.literal("")),
+  referralCode: z.string().trim().max(40).optional().or(z.literal("")),
 });
 
 export const loginSchema = z.object({

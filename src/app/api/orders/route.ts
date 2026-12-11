@@ -535,6 +535,15 @@ export async function POST(request: NextRequest) {
       }),
     });
 
+    // Distribute multi-tier affiliate commissions (async, non-blocking)
+    import("@/lib/affiliate")
+      .then(async ({ distributeAffiliateCommissions }) => {
+        for (const o of created) {
+          await distributeAffiliateCommissions(o.id);
+        }
+      })
+      .catch((err) => console.error("[Affiliate] Commission distribution error:", err));
+
     // If automated provider routing is enabled (or Clickify sandbox is active), dispatch to assigned APIs
     try {
       const { getProviderRoutingConfig, dispatchOrdersBatch, shouldAutoDispatch } = await import("@/lib/provider-apis/router");

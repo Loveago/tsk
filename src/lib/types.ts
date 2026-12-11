@@ -180,6 +180,8 @@ export interface AuthUser {
   overdraftLimit?: number;
   phone?: string | null;
   pricingProfileId: string | null;
+  affiliateCode?: string | null;
+  referredById?: string | null;
 }
 
 export const STATUS_META: Record<

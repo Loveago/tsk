@@ -43,9 +43,20 @@ model User {
   cashoutRequests CashoutRequest[]
   signupCodeUsage SignupCodeUsage?
   mtnVerificationRequests MtnVerificationRequest[]
+  affiliateCode           String?                 @unique
+  referredById            String?
+  parentAgent             User?                   @relation("AgentAffiliates", fields: [referredById], references: [id])
+  subAgents               User[]                  @relation("AgentAffiliates")
+  affiliatePrices         AffiliatePackagePrice[]
+  affiliateCommissions    AffiliateCommission[]   @relation("BeneficiaryCommissions")
+  sourceCommissions       AffiliateCommission[]   @relation("SourceUserCommissions")
+  affiliateBalance        Float                   @default(0)
+  affiliateWithdrawals    AffiliateWithdrawal[]
 
   @@index([role])
   @@index([status])
+  @@index([affiliateCode])
+  @@index([referredById])
 }
 
 model PricingProfile {
@@ -86,6 +97,7 @@ model DataPackage {
 
   orders             Order[]
   storefrontProducts StorefrontProduct[]
+  affiliatePrices    AffiliatePackagePrice[]
 
   @@unique([network, gbAmount])
 }
@@ -126,6 +138,7 @@ model Order {
   deliveryReports DeliveryReport[]
   storefrontOrder StorefrontOrder?
   apiLogs        OrderApiLog[]
+  affiliateCommissions AffiliateCommission[]
 
   @@index([userId])
   @@index([status])
@@ -962,5 +975,66 @@ model CashoutRequest {
   @@index([userId, createdAt])
   @@index([status, createdAt])
   @@index([transactionReference])
+}
+
+model AffiliatePackagePrice {
+  id        String      @id @default(cuid())
+  agentId   String
+  agent     User        @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  packageId String
+  package   DataPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  priceGHS  Float
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@unique([agentId, packageId])
+  @@index([agentId])
+  @@index([packageId])
+}
+
+model AffiliateCommission {
+  id            String   @id @default(cuid())
+  beneficiaryId String
+  beneficiary   User     @relation("BeneficiaryCommissions", fields: [beneficiaryId], references: [id], onDelete: Cascade)
+  sourceUserId  String
+  sourceUser    User     @relation("SourceUserCommissions", fields: [sourceUserId], references: [id], onDelete: Cascade)
+  originOrderId Int
+  originOrder   Order    @relation(fields: [originOrderId], references: [id], onDelete: Cascade)
+  packageId     String?
+  amount        Float
+  subAgentCost  Float
+  agentCost     Float
+  tierLevel     Int      @default(1)
+  status        String   @default("PAID") // PAID | REVERSED
+  createdAt     DateTime @default(now())
+
+  @@index([beneficiaryId])
+  @@index([sourceUserId])
+  @@index([originOrderId])
+}
+
+model AffiliateWithdrawal {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  amount       Float
+  fee          Float     @default(0)
+  netAmount    Float
+  payoutMethod String    @default("MOMO") // MOMO | MAIN_WALLET
+  network      String?   // MTN | TELECEL | AIRTELTIGO
+  momoNumber   String?
+  accountName  String?
+  status       String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reference    String?
+  note         String?
+  adminNote    String?
+  processedBy  String?
+  processedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
 }
 

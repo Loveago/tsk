@@ -1,0 +1,796 @@
+import { prisma } from "@/lib/prisma";
+import { resolveUserWholesalePrice } from "@/lib/orders";
+
+export const MAX_AFFILIATE_TIERS = 5;
+export const AFFILIATE_HOLD_HOURS = 24;
+export const MIN_AFFILIATE_WITHDRAWAL_GHS = 1;
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+export function getAffiliateHoldCutoff(): Date {
+  return new Date(Date.now() - AFFILIATE_HOLD_HOURS * 60 * 60 * 1000);
+}
+
+/**
+ * Generates a unique, human-friendly affiliate code (e.g. "TSK-A1B2C3").
+ */
+export async function generateUniqueAffiliateCode(name?: string | null): Promise<string> {
+  const cleanName =
+    (name || "TSK")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 4) || "TSK";
+
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
+    const candidate = `${cleanName}-${rand}`;
+    const existing = await prisma.user.findUnique({
+      where: { affiliateCode: candidate },
+      select: { id: true },
+    });
+    if (!existing) return candidate;
+  }
+
+  return `AFF-${Date.now().toString(36).toUpperCase()}`;
+}
+
+/**
+ * Resolves an affiliate code (case-insensitive) to the owning User ID.
+ */
+export async function resolveAffiliateOwnerId(code: string | null | undefined): Promise<string | null> {
+  const trimmed = (code || "").trim().toUpperCase();
+  if (!trimmed) return null;
+
+  const owner = await prisma.user.findFirst({
+    where: {
+      affiliateCode: { equals: trimmed, mode: "insensitive" },
+    },
+    select: { id: true, status: true },
+  });
+
+  if (!owner || owner.status !== "ACTIVE") return null;
+  return owner.id;
+}
+
+/**
+ * Ensures a user has an affiliateCode assigned, generating one if missing.
+ */
+export async function ensureUserAffiliateCode(userId: string): Promise<string> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, affiliateCode: true },
+  });
+  if (!user) throw new Error("User not found");
+  if (user.affiliateCode) return user.affiliateCode;
+
+  const code = await generateUniqueAffiliateCode(user.name);
+  await prisma.user.update({
+    where: { id: userId },
+    data: { affiliateCode: code },
+  });
+  return code;
+}
+
+/**
+ * Distributes multi-tier affiliate commissions when a sub-agent places an order.
+ * Walks up the `referredById` chain up to MAX_AFFILIATE_TIERS levels.
+ * At each step, the parent agent earns (subAgentCost - parentAgentCost) if positive.
+ * Idempotent per originOrderId.
+ */
+export async function distributeAffiliateCommissions(orderId: number): Promise<void> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      user: { select: { id: true, name: true, email: true, referredById: true } },
+      dataPackage: {
+        select: { id: true, network: true, gbAmount: true, retailPriceGHS: true },
+      },
+    },
+  });
+
+  if (!order || !order.user || !order.user.referredById) return;
+  if (order.isSandbox || order.source === "STOREFRONT") return;
+
+  // Idempotency guard
+  const existing = await prisma.affiliateCommission.findFirst({
+    where: { originOrderId: orderId },
+    select: { id: true },
+  });
+  if (existing) return;
+
+  let pkg = order.dataPackage;
+  if (!pkg) {
+    pkg = await prisma.dataPackage.findUnique({
+      where: {
+        network_gbAmount: {
+          network: order.network,
+          gbAmount: order.gbAmount,
+        },
+      },
+      select: { id: true, network: true, gbAmount: true, retailPriceGHS: true },
+    });
+  }
+  if (!pkg) return;
+
+  const visited = new Set<string>([order.userId]);
+  let currentSubAgentCost = order.amount;
+  let currentParentId: string | null = order.user.referredById;
+
+  for (let tierLevel = 1; tierLevel <= MAX_AFFILIATE_TIERS && currentParentId; tierLevel++) {
+    if (visited.has(currentParentId)) break;
+    visited.add(currentParentId);
+
+    const parent: {
+      id: string;
+      name: string;
+      status: string;
+      referredById: string | null;
+    } | null = await prisma.user.findUnique({
+      where: { id: currentParentId },
+      select: { id: true, name: true, status: true, referredById: true },
+    });
+    if (!parent || parent.status !== "ACTIVE") break;
+
+    const parentCost = await resolveUserWholesalePrice(parent.id, {
+      id: pkg.id,
+      network: pkg.network,
+      gbAmount: pkg.gbAmount,
+      retailPriceGHS: pkg.retailPriceGHS,
+    });
+
+    const diff = round2(currentSubAgentCost - parentCost);
+    if (diff > 0) {
+      const ref = `AFF-ORDER-${order.id}-T${tierLevel}`;
+      await prisma.$transaction([
+        prisma.user.update({
+          where: { id: parent.id },
+          data: { affiliateBalance: { increment: diff } },
+        }),
+        prisma.affiliateCommission.create({
+          data: {
+            beneficiaryId: parent.id,
+            sourceUserId: order.userId,
+            originOrderId: order.id,
+            packageId: pkg.id,
+            tierLevel,
+            agentCost: parentCost,
+            subAgentCost: currentSubAgentCost,
+            amount: diff,
+            status: "PAID",
+          },
+        }),
+        prisma.walletTransaction.create({
+          data: {
+            userId: parent.id,
+            type: "AFFILIATE_COMMISSION",
+            amount: diff,
+            status: "APPROVED",
+            reference: ref,
+            note: `Tier ${tierLevel} affiliate commission from ${order.user.name || order.user.email} on Order #${order.id} (${order.network} ${order.gbAmount}GB)`,
+          },
+        }),
+      ]);
+    }
+
+    currentSubAgentCost = parentCost;
+    currentParentId = parent.referredById;
+  }
+}
+
+/**
+ * Reverses any PAID affiliate commissions when an order is FAILED, CANCELLED, or REFUNDED.
+ */
+export async function reverseAffiliateCommissions(orderId: number): Promise<void> {
+  const commissions = await prisma.affiliateCommission.findMany({
+    where: { originOrderId: orderId, status: "PAID" },
+  });
+  if (commissions.length === 0) return;
+
+  for (const comm of commissions) {
+    const revRef = `AFF-REV-${orderId}-T${comm.tierLevel}`;
+    const alreadyReversed = await prisma.walletTransaction.findFirst({
+      where: { userId: comm.beneficiaryId, reference: revRef },
+      select: { id: true },
+    });
+    if (alreadyReversed) continue;
+
+    await prisma.$transaction([
+      prisma.affiliateCommission.update({
+        where: { id: comm.id },
+        data: { status: "REVERSED" },
+      }),
+      prisma.user.update({
+        where: { id: comm.beneficiaryId },
+        data: { affiliateBalance: { decrement: comm.amount } },
+      }),
+      prisma.walletTransaction.create({
+        data: {
+          userId: comm.beneficiaryId,
+          type: "AFFILIATE_REVERSAL",
+          amount: -comm.amount,
+          status: "APPROVED",
+          reference: revRef,
+          note: `Reversal of Tier ${comm.tierLevel} affiliate commission for Order #${orderId}`,
+        },
+      }),
+    ]);
+  }
+}
+
+/**
+ * Returns the sum of PAID affiliate commissions earned within the last 24h hold window.
+ */
+export async function getAgentHeldAffiliateBalance(agentId: string): Promise<number> {
+  const cutoff = getAffiliateHoldCutoff();
+  const agg = await prisma.affiliateCommission.aggregate({
+    where: {
+      beneficiaryId: agentId,
+      status: "PAID",
+      createdAt: { gt: cutoff },
+    },
+    _sum: { amount: true },
+  });
+  return round2(agg._sum.amount || 0);
+}
+
+/**
+ * Builds the affiliate dashboard overview for an agent.
+ */
+export async function getAgentAffiliateOverview(agentId: string) {
+  const affiliateCode = await ensureUserAffiliateCode(agentId);
+
+  const user = await prisma.user.findUnique({
+    where: { id: agentId },
+    select: {
+      id: true,
+      balance: true,
+      affiliateBalance: true,
+    },
+  });
+  if (!user) throw new Error("User not found");
+
+  const heldAffiliateBalance = await getAgentHeldAffiliateBalance(agentId);
+  const availableAffiliateBalance = Math.max(
+    0,
+    round2((user.affiliateBalance || 0) - heldAffiliateBalance)
+  );
+
+  // Direct sub-agents (Tier 1) + multi-tier downline (up to MAX_AFFILIATE_TIERS)
+  const downline: Array<{
+    id: string;
+    name: string;
+    email: string | null;
+    phone: string | null;
+    joinedAt: string;
+    orderCount: number;
+    tierLevel: number;
+  }> = [];
+
+  let frontierIds = [agentId];
+  const seen = new Set<string>([agentId]);
+  let directSubAgentsCount = 0;
+
+  for (let tier = 1; tier <= MAX_AFFILIATE_TIERS && frontierIds.length > 0; tier++) {
+    const children = await prisma.user.findMany({
+      where: { referredById: { in: frontierIds } },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        createdAt: true,
+        _count: { select: { orders: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    const nextFrontier: string[] = [];
+    for (const c of children) {
+      if (seen.has(c.id)) continue;
+      seen.add(c.id);
+      nextFrontier.push(c.id);
+      if (tier === 1) directSubAgentsCount++;
+      downline.push({
+        id: c.id,
+        name: c.name,
+        email: c.email,
+        phone: c.phone,
+        joinedAt: c.createdAt.toISOString(),
+        orderCount: c._count.orders,
+        tierLevel: tier,
+      });
+    }
+    frontierIds = nextFrontier;
+  }
+
+  const [commAgg, recentCommissionsRaw, withdrawalsRaw, pendingWithdrawalsAgg, approvedWithdrawnAgg] =
+    await prisma.$transaction([
+      prisma.affiliateCommission.aggregate({
+        where: { beneficiaryId: agentId, status: "PAID" },
+        _sum: { amount: true },
+        _count: true,
+      }),
+      prisma.affiliateCommission.findMany({
+        where: { beneficiaryId: agentId },
+        orderBy: { createdAt: "desc" },
+        take: 40,
+        include: {
+          sourceUser: { select: { name: true, email: true } },
+          originOrder: { select: { network: true, gbAmount: true } },
+        },
+      }),
+      prisma.affiliateWithdrawal.findMany({
+        where: { userId: agentId },
+        orderBy: { createdAt: "desc" },
+        take: 25,
+      }),
+      prisma.affiliateWithdrawal.aggregate({
+        where: { userId: agentId, status: "PENDING" },
+        _sum: { amount: true },
+      }),
+      prisma.affiliateWithdrawal.aggregate({
+        where: { userId: agentId, status: "APPROVED" },
+        _sum: { amount: true },
+      }),
+    ]);
+
+  const pendingWithdrawalAmount = round2(pendingWithdrawalsAgg._sum.amount || 0);
+
+  return {
+    affiliateCode,
+    affiliateBalance: round2(user.affiliateBalance || 0),
+    heldAffiliateBalance,
+    availableAffiliateBalance,
+    mainBalance: round2(user.balance || 0),
+    directSubAgentsCount,
+    totalCommissionsEarned: round2(commAgg._sum.amount || 0),
+    totalCommissionsCount: commAgg._count || 0,
+    totalWithdrawn: round2(approvedWithdrawnAgg._sum.amount || 0),
+    hasPendingWithdrawal: pendingWithdrawalAmount > 0,
+    pendingWithdrawalAmount,
+    downlineCount: downline.length,
+    downline,
+    recentCommissions: recentCommissionsRaw.map((c) => ({
+      id: c.id,
+      amount: round2(c.amount),
+      subAgentCost: round2(c.subAgentCost),
+      agentCost: round2(c.agentCost),
+      tierLevel: c.tierLevel,
+      status: c.status,
+      createdAt: c.createdAt.toISOString(),
+      sourceUserName: c.sourceUser?.name || c.sourceUser?.email || "Sub-agent",
+      orderId: c.originOrderId,
+      network: c.originOrder?.network,
+      gbAmount: c.originOrder?.gbAmount,
+    })),
+    withdrawals: withdrawalsRaw.map((w) => ({
+      id: w.id,
+      amount: round2(w.amount),
+      fee: round2(w.fee),
+      netAmount: round2(w.netAmount),
+      payoutMethod: w.payoutMethod as "MOMO" | "MAIN_WALLET",
+      network: w.network,
+      momoNumber: w.momoNumber,
+      accountName: w.accountName,
+      status: w.status,
+      reference: w.reference,
+      note: w.note,
+      adminNote: w.adminNote,
+      createdAt: w.createdAt.toISOString(),
+    })),
+  };
+}
+
+/**
+ * Returns all active packages with the agent's own wholesale cost and any custom sub-agent price.
+ */
+export async function getAgentAffiliatePricingSheet(agentId: string) {
+  const [packages, customPrices] = await Promise.all([
+    prisma.dataPackage.findMany({
+      where: { active: true },
+      orderBy: [{ network: "asc" }, { sortOrder: "asc" }, { gbAmount: "asc" }],
+    }),
+    prisma.affiliatePackagePrice.findMany({
+      where: { agentId },
+    }),
+  ]);
+
+  const customMap = new Map(customPrices.map((p) => [p.packageId, p.priceGHS]));
+
+  const rows = await Promise.all(
+    packages.map(async (pkg) => {
+      const agentCost = await resolveUserWholesalePrice(agentId, {
+        id: pkg.id,
+        network: pkg.network,
+        gbAmount: pkg.gbAmount,
+        retailPriceGHS: pkg.retailPriceGHS,
+      });
+      const customPrice = customMap.get(pkg.id) ?? null;
+      return {
+        packageId: pkg.id,
+        network: pkg.network,
+        name: pkg.name,
+        gbAmount: pkg.gbAmount,
+        retailPriceGHS: pkg.retailPriceGHS,
+        agentCost: round2(agentCost),
+        customPrice: customPrice != null ? round2(customPrice) : null,
+        profitPerSale:
+          customPrice != null ? round2(Math.max(0, customPrice - agentCost)) : 0,
+      };
+    })
+  );
+
+  return rows;
+}
+
+/**
+ * Saves custom sub-agent pricing overrides for an agent.
+ * Enforces priceGHS >= agentCost.
+ */
+export async function saveAgentAffiliatePricingSheet(
+  agentId: string,
+  items: Array<{ packageId: string; priceGHS: number | null }>
+) {
+  const packages = await prisma.dataPackage.findMany({
+    where: { id: { in: items.map((i) => i.packageId) } },
+  });
+  const pkgMap = new Map(packages.map((p) => [p.id, p]));
+
+  let updated = 0;
+  let cleared = 0;
+
+  for (const item of items) {
+    const pkg = pkgMap.get(item.packageId);
+    if (!pkg) continue;
+
+    if (item.priceGHS == null || Number.isNaN(Number(item.priceGHS)) || Number(item.priceGHS) <= 0) {
+      await prisma.affiliatePackagePrice.deleteMany({
+        where: { agentId, packageId: pkg.id },
+      });
+      cleared++;
+      continue;
+    }
+
+    const agentCost = await resolveUserWholesalePrice(agentId, {
+      id: pkg.id,
+      network: pkg.network,
+      gbAmount: pkg.gbAmount,
+      retailPriceGHS: pkg.retailPriceGHS,
+    });
+
+    const requested = round2(Number(item.priceGHS));
+    if (requested < agentCost) {
+      throw new Error(
+        `Sub-agent price for ${pkg.network} ${pkg.gbAmount}GB (GHS ${requested.toFixed(2)}) cannot be below your own cost (GHS ${agentCost.toFixed(2)})`
+      );
+    }
+
+    await prisma.affiliatePackagePrice.upsert({
+      where: {
+        agentId_packageId: { agentId, packageId: pkg.id },
+      },
+      create: {
+        agentId,
+        packageId: pkg.id,
+        priceGHS: requested,
+      },
+      update: {
+        priceGHS: requested,
+      },
+    });
+    updated++;
+  }
+
+  return { updated, cleared };
+}
+
+/**
+ * Requests an affiliate balance withdrawal (either instant transfer to MAIN_WALLET or MOMO payout).
+ * Enforces the 24-hour dispute hold window on recent commissions.
+ */
+export async function requestAffiliateWithdrawal(
+  agentId: string,
+  input: {
+    amount: number;
+    payoutMethod: "MOMO" | "MAIN_WALLET";
+    network?: string | null;
+    momoNumber?: string | null;
+    accountName?: string | null;
+  }
+) {
+  const amount = round2(Number(input.amount));
+  if (!Number.isFinite(amount) || amount < MIN_AFFILIATE_WITHDRAWAL_GHS) {
+    throw new Error(`Minimum withdrawal amount is GHS ${MIN_AFFILIATE_WITHDRAWAL_GHS.toFixed(2)}`);
+  }
+
+  if (input.payoutMethod !== "MOMO" && input.payoutMethod !== "MAIN_WALLET") {
+    throw new Error("Invalid payout method");
+  }
+
+  if (input.payoutMethod === "MOMO") {
+    if (!input.network || !input.momoNumber || !input.accountName) {
+      throw new Error("Network, MoMo number, and account name are required for MoMo payouts");
+    }
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: agentId },
+    select: { id: true, name: true, affiliateBalance: true },
+  });
+  if (!user) throw new Error("User not found");
+
+  const heldBalance = await getAgentHeldAffiliateBalance(agentId);
+  const available = Math.max(0, round2((user.affiliateBalance || 0) - heldBalance));
+
+  if (amount > available) {
+    if (amount <= (user.affiliateBalance || 0)) {
+      throw new Error(
+        `GHS ${heldBalance.toFixed(2)} of your affiliate balance is within the 24-hour dispute hold window. Available to withdraw: GHS ${available.toFixed(2)}.`
+      );
+    }
+    throw new Error(
+      `Insufficient available affiliate balance (Available: GHS ${available.toFixed(2)})`
+    );
+  }
+
+  const ref = `AFF-WD-${Date.now().toString(36).toUpperCase()}-${Math.random()
+    .toString(36)
+    .substring(2, 6)
+    .toUpperCase()}`;
+
+  if (input.payoutMethod === "MAIN_WALLET") {
+    const [withdrawal] = await prisma.$transaction([
+      prisma.affiliateWithdrawal.create({
+        data: {
+          userId: agentId,
+          amount,
+          fee: 0,
+          netAmount: amount,
+          payoutMethod: "MAIN_WALLET",
+          status: "APPROVED",
+          reference: ref,
+          note: "Instant transfer from Affiliate Wallet to Main Wallet",
+          processedAt: new Date(),
+        },
+      }),
+      prisma.user.update({
+        where: { id: agentId },
+        data: {
+          affiliateBalance: { decrement: amount },
+          balance: { increment: amount },
+        },
+      }),
+      prisma.walletTransaction.create({
+        data: {
+          userId: agentId,
+          type: "AFFILIATE_TRANSFER",
+          amount,
+          status: "APPROVED",
+          reference: ref,
+          note: `Transferred GHS ${amount.toFixed(2)} from Affiliate Wallet to Main Wallet`,
+        },
+      }),
+    ]);
+    return withdrawal;
+  }
+
+  // MOMO payout: check no other pending MoMo withdrawal
+  const pendingExisting = await prisma.affiliateWithdrawal.findFirst({
+    where: { userId: agentId, status: "PENDING" },
+    select: { id: true },
+  });
+  if (pendingExisting) {
+    throw new Error("You already have a pending affiliate MoMo withdrawal awaiting approval");
+  }
+
+  const [withdrawal] = await prisma.$transaction([
+    prisma.affiliateWithdrawal.create({
+      data: {
+        userId: agentId,
+        amount,
+        fee: 0,
+        netAmount: amount,
+        payoutMethod: "MOMO",
+        network: input.network || null,
+        momoNumber: input.momoNumber || null,
+        accountName: input.accountName || null,
+        status: "PENDING",
+        reference: ref,
+        note: `Affiliate MoMo payout request (${input.network} ${input.momoNumber})`,
+      },
+    }),
+    prisma.user.update({
+      where: { id: agentId },
+      data: { affiliateBalance: { decrement: amount } },
+    }),
+  ]);
+
+  return withdrawal;
+}
+
+/**
+ * Admin: returns summary of all affiliate agents (users with sub-agents, commissions, or affiliateBalance).
+ */
+export async function getAdminAffiliatesSummary(opts?: { search?: string }) {
+  const search = (opts?.search || "").trim();
+
+  const where: any = {
+    OR: [
+      { subAgents: { some: {} } },
+      { affiliateCommissions: { some: {} } },
+      { affiliateBalance: { gt: 0 } },
+    ],
+  };
+
+  if (search) {
+    where.AND = [
+      {
+        OR: [
+          { name: { contains: search, mode: "insensitive" } },
+          { email: { contains: search, mode: "insensitive" } },
+          { affiliateCode: { contains: search, mode: "insensitive" } },
+        ],
+      },
+    ];
+  }
+
+  const agents = await prisma.user.findMany({
+    where,
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      affiliateCode: true,
+      affiliateBalance: true,
+      createdAt: true,
+      _count: {
+        select: {
+          subAgents: true,
+          affiliateCommissions: true,
+        },
+      },
+    },
+    orderBy: { affiliateBalance: "desc" },
+    take: 100,
+  });
+
+  const agentIds = agents.map((a) => a.id);
+  const earnedByAgent = await prisma.affiliateCommission.groupBy({
+    by: ["beneficiaryId"],
+    where: { beneficiaryId: { in: agentIds }, status: "PAID" },
+    _sum: { amount: true },
+  });
+  const earnedMap = new Map(
+    earnedByAgent.map((e) => [e.beneficiaryId, round2(e._sum?.amount || 0)])
+  );
+
+  return agents.map((a) => ({
+    id: a.id,
+    name: a.name,
+    email: a.email,
+    phone: a.phone,
+    affiliateCode: a.affiliateCode,
+    affiliateBalance: round2(a.affiliateBalance || 0),
+    directSubAgentsCount: a._count.subAgents,
+    commissionsCount: a._count.affiliateCommissions,
+    totalEarned: earnedMap.get(a.id) || 0,
+    createdAt: a.createdAt.toISOString(),
+  }));
+}
+
+/**
+ * Admin: returns full affiliate detail for a single agent.
+ */
+export async function getAdminAffiliateDetail(agentId: string) {
+  const agent = await prisma.user.findUnique({
+    where: { id: agentId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      affiliateCode: true,
+      affiliateBalance: true,
+      parentAgent: { select: { id: true, name: true, email: true, affiliateCode: true } },
+    },
+  });
+  if (!agent) throw new Error("Agent not found");
+
+  const overview = await getAgentAffiliateOverview(agentId);
+  return {
+    agent,
+    overview,
+  };
+}
+
+/**
+ * Admin: lists affiliate MoMo/wallet withdrawal requests.
+ */
+export async function getAdminAffiliateWithdrawals(opts?: { status?: string }) {
+  const where: any = {};
+  if (opts?.status && opts.status !== "ALL") {
+    where.status = opts.status;
+  }
+
+  const rows = await prisma.affiliateWithdrawal.findMany({
+    where,
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true, affiliateCode: true } },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
+
+  return rows.map((w) => ({
+    id: w.id,
+    agentId: w.userId,
+    agentName: w.user.name,
+    agentEmail: w.user.email,
+    agentPhone: w.user.phone,
+    affiliateCode: w.user.affiliateCode,
+    amount: round2(w.amount),
+    fee: round2(w.fee),
+    netAmount: round2(w.netAmount),
+    payoutMethod: w.payoutMethod,
+    network: w.network,
+    momoNumber: w.momoNumber,
+    accountName: w.accountName,
+    status: w.status,
+    reference: w.reference,
+    note: w.note,
+    adminNote: w.adminNote,
+    createdAt: w.createdAt.toISOString(),
+    processedAt: w.processedAt ? w.processedAt.toISOString() : null,
+  }));
+}
+
+/**
+ * Admin: approves or rejects a PENDING affiliate withdrawal.
+ */
+export async function processAdminAffiliateWithdrawal(
+  withdrawalId: string,
+  action: "APPROVE" | "REJECT",
+  opts: { adminId: string; adminNote?: string | null; reference?: string | null }
+) {
+  const wd = await prisma.affiliateWithdrawal.findUnique({
+    where: { id: withdrawalId },
+  });
+  if (!wd) throw new Error("Withdrawal not found");
+  if (wd.status !== "PENDING") {
+    throw new Error(`Withdrawal is already ${wd.status}`);
+  }
+
+  if (action === "APPROVE") {
+    return prisma.affiliateWithdrawal.update({
+      where: { id: withdrawalId },
+      data: {
+        status: "APPROVED",
+        processedBy: opts.adminId,
+        processedAt: new Date(),
+        adminNote: opts.adminNote || undefined,
+        reference: opts.reference || wd.reference,
+      },
+    });
+  }
+
+  // REJECT: refund affiliateBalance
+  const [updated] = await prisma.$transaction([
+    prisma.affiliateWithdrawal.update({
+      where: { id: withdrawalId },
+      data: {
+        status: "REJECTED",
+        processedBy: opts.adminId,
+        processedAt: new Date(),
+        adminNote: opts.adminNote || "Rejected by admin",
+      },
+    }),
+    prisma.user.update({
+      where: { id: wd.userId },
+      data: { affiliateBalance: { increment: wd.amount } },
+    }),
+  ]);
+  return updated;
+}
