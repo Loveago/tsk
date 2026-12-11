@@ -161,6 +161,7 @@ export function AppShell({
     const notReceived = userNav.find((i) => i.href === "/dashboard/not-received");
     const transactions = userNav.find((i) => i.href === "/dashboard/transactions");
     const billing = userNav.find((i) => i.href === "/dashboard/billing");
+    const affiliate = userNav.find((i) => i.href === "/dashboard/affiliate");
     const packages = userNav.find((i) => i.href === "/dashboard/packages");
     const reports = userNav.find((i) => i.href === "/dashboard/reports");
     const api = userNav.find((i) => i.href === "/dashboard/api");
@@ -174,6 +175,7 @@ export function AppShell({
           "/dashboard/not-received",
           "/dashboard/transactions",
           "/dashboard/billing",
+          "/dashboard/affiliate",
           "/dashboard/packages",
           "/dashboard/reports",
           "/dashboard/api",
@@ -189,6 +191,7 @@ export function AppShell({
       transactions,
       billing,
       ...resolvedExtras,
+      affiliate,
       packages,
       reports,
       api,

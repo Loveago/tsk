@@ -408,16 +408,22 @@ export async function getAgentAffiliatePricingSheet(agentId: string) {
         retailPriceGHS: pkg.retailPriceGHS,
       });
       const customPrice = customMap.get(pkg.id) ?? null;
+      const roundedCost = round2(agentCost);
+      const subAgentWholesalePrice =
+        customPrice != null ? round2(Math.max(roundedCost, customPrice)) : roundedCost;
+      const profitMargin = round2(Math.max(0, subAgentWholesalePrice - roundedCost));
       return {
         packageId: pkg.id,
         network: pkg.network,
         name: pkg.name,
         gbAmount: pkg.gbAmount,
         retailPriceGHS: pkg.retailPriceGHS,
-        agentCost: round2(agentCost),
+        agentCost: roundedCost,
         customPrice: customPrice != null ? round2(customPrice) : null,
-        profitPerSale:
-          customPrice != null ? round2(Math.max(0, customPrice - agentCost)) : 0,
+        subAgentWholesalePrice,
+        profitPerSale: profitMargin,
+        profitMargin,
+        isCustomized: customPrice != null,
       };
     })
   );
@@ -461,10 +467,20 @@ export async function saveAgentAffiliatePricingSheet(
     });
 
     const requested = round2(Number(item.priceGHS));
-    if (requested < agentCost) {
+    const roundedCost = round2(agentCost);
+    if (requested < roundedCost) {
       throw new Error(
-        `Sub-agent price for ${pkg.network} ${pkg.gbAmount}GB (GHS ${requested.toFixed(2)}) cannot be below your own cost (GHS ${agentCost.toFixed(2)})`
+        `Sub-agent price for ${pkg.network} ${pkg.gbAmount}GB (GHS ${requested.toFixed(2)}) cannot be below your own cost (GHS ${roundedCost.toFixed(2)})`
       );
+    }
+
+    // If left at agentCost (no markup), clear any override so downlines receive default pricing
+    if (requested === roundedCost) {
+      await prisma.affiliatePackagePrice.deleteMany({
+        where: { agentId, packageId: pkg.id },
+      });
+      cleared++;
+      continue;
     }
 
     await prisma.affiliatePackagePrice.upsert({
