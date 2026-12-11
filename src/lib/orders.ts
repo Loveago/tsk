@@ -10,7 +10,7 @@ import {
 } from "./types";
 
 import { validateMtnOrderRecipient } from "./mtn-verification";
-import { reverseAffiliateCommissions } from "./affiliate";
+import { distributeAffiliateCommissions, reverseAffiliateCommissions } from "./affiliate";
 
 export async function getSetting(key: string, fallback = ""): Promise<string> {
   try {
@@ -672,6 +672,12 @@ export async function changeOrderStatus(
   // Storefront commission lifecycle (§25/§38): release on SUCCESS, reverse on
   // refund/failure. No-op for ordinary orders.
   await syncCommissionForOrder(orderId, target);
+
+  if (target === "SUCCESS") {
+    await distributeAffiliateCommissions(orderId).catch((err) =>
+      console.error("[Affiliate] Commission distribution error:", err)
+    );
+  }
 
   if (target === "REFUNDED" || target === "FAILED" || target === "CANCELLED") {
     await reverseAffiliateCommissions(orderId).catch((err) =>

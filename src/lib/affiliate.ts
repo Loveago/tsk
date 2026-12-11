@@ -91,7 +91,8 @@ export async function distributeAffiliateCommissions(orderId: number): Promise<v
   });
 
   if (!order || !order.user || !order.user.referredById) return;
-  if (order.isSandbox || order.source === "STOREFRONT") return;
+  if (order.isSandbox) return;
+  if (order.status !== "SUCCESS") return;
 
   // Idempotency guard
   const existing = await prisma.affiliateCommission.findFirst({
@@ -114,8 +115,22 @@ export async function distributeAffiliateCommissions(orderId: number): Promise<v
   }
   if (!pkg) return;
 
-  const visited = new Set<string>([order.userId]);
   let currentSubAgentCost = order.amount;
+  if (order.source === "STOREFRONT") {
+    const sfOrder = await prisma.storefrontOrder.findUnique({
+      where: { underlyingOrderId: order.id },
+      select: { productCost: true },
+    });
+    currentSubAgentCost = sfOrder
+      ? round2(sfOrder.productCost / 100)
+      : await resolveUserWholesalePrice(order.userId, {
+          id: pkg.id,
+          network: pkg.network,
+          gbAmount: pkg.gbAmount,
+          retailPriceGHS: pkg.retailPriceGHS,
+        });
+  }
+  const visited = new Set<string>([order.userId]);
   let currentParentId: string | null = order.user.referredById;
 
   for (let tierLevel = 1; tierLevel <= MAX_AFFILIATE_TIERS && currentParentId; tierLevel++) {

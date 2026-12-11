@@ -550,16 +550,6 @@ export async function POST(request: NextRequest) {
       }),
     });
 
-    // Distribute multi-tier affiliate commissions (must await on serverless so Vercel doesn't freeze before completion)
-    try {
-      const { distributeAffiliateCommissions } = await import("@/lib/affiliate");
-      for (const o of created) {
-        await distributeAffiliateCommissions(o.id);
-      }
-    } catch (err) {
-      console.error("[Affiliate] Commission distribution error:", err);
-    }
-
     // If automated provider routing is enabled (or Clickify sandbox is active), dispatch to assigned APIs
     try {
       const { getProviderRoutingConfig, dispatchOrdersBatch, shouldAutoDispatch } = await import("@/lib/provider-apis/router");
