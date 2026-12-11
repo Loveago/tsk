@@ -7,7 +7,7 @@ import {
   logApiRequestEntry,
   ApiError,
 } from "@/lib/developer-api";
-import { getDefaultProfileId, getEffectivePricingProfileForUser } from "@/lib/orders";
+import { getDefaultProfileId, getEffectivePricingProfileForUser, resolveUserWholesalePrice } from "@/lib/orders";
 
 export async function OPTIONS() {
   return new NextResponse(null, {
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
       }),
       prisma.user.findUnique({
         where: { id: authContext.userId },
-        select: { id: true, role: true, pricingProfileId: true },
+        select: { id: true, role: true, pricingProfileId: true, referredById: true },
       }),
       getDefaultProfileId(),
     ]);
@@ -84,25 +84,41 @@ export async function GET(request: NextRequest) {
       : [];
     const tierMap = new Map<number, number>(priceTiers.map((t) => [t.gbAmount, t.priceGHS]));
 
-    const formattedPackages = packages.map((pkg) => {
-      let distinctPrice: number | null = null;
-      if (profileNetworkRates && Array.isArray(profileNetworkRates[pkg.network.toUpperCase()])) {
-        const match = profileNetworkRates[pkg.network.toUpperCase()].find((t) => t.gbAmount === pkg.gbAmount);
-        if (match && typeof match.priceGHS === "number" && match.priceGHS > 0) {
-          distinctPrice = match.priceGHS;
+    const affPriceMap = new Map<string, number>();
+    if (user?.referredById) {
+      const affRows = await prisma.affiliatePackagePrice.findMany({
+        where: { agentId: user.referredById },
+        select: { packageId: true, priceGHS: true },
+      });
+      for (const row of affRows) {
+        if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
+      }
+    }
+
+    const formattedPackages = await Promise.all(
+      packages.map(async (pkg) => {
+        let distinctPrice: number | null = null;
+        if (user && affPriceMap.has(pkg.id)) {
+          distinctPrice = await resolveUserWholesalePrice(user, pkg);
+        } else {
+          if (profileNetworkRates && Array.isArray(profileNetworkRates[pkg.network.toUpperCase()])) {
+            const match = profileNetworkRates[pkg.network.toUpperCase()].find((t) => t.gbAmount === pkg.gbAmount);
+            if (match && typeof match.priceGHS === "number" && match.priceGHS > 0) {
+              distinctPrice = match.priceGHS;
+            }
+          }
+          if (distinctPrice == null && isCustomProfile && tierMap.has(pkg.gbAmount)) {
+            distinctPrice = tierMap.get(pkg.gbAmount)!;
+          }
+          if (distinctPrice == null) {
+            distinctPrice = pkg.retailPriceGHS ?? (tierMap.has(pkg.gbAmount) ? tierMap.get(pkg.gbAmount)! : 0);
+          }
         }
-      }
-      if (distinctPrice == null && isCustomProfile && tierMap.has(pkg.gbAmount)) {
-        distinctPrice = tierMap.get(pkg.gbAmount)!;
-      }
-      if (distinctPrice == null) {
-        distinctPrice = pkg.retailPriceGHS ?? (tierMap.has(pkg.gbAmount) ? tierMap.get(pkg.gbAmount)! : 0);
-      }
 
-      const slugId = `${pkg.network.toLowerCase()}-${pkg.gbAmount}gb`;
+        const slugId = `${pkg.network.toLowerCase()}-${pkg.gbAmount}gb`;
 
-      return {
-        id: slugId,
+        return {
+          id: slugId,
         packageId: pkg.id,
         network: pkg.network,
         name: pkg.name,
@@ -111,7 +127,8 @@ export async function GET(request: NextRequest) {
         currency: "GHS",
         available: pkg.active,
       };
-    });
+      })
+    );
 
     await logApiRequestEntry({
       userId: authContext.userId,

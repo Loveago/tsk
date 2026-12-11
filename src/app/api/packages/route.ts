@@ -6,6 +6,7 @@ import {
   getEffectivePricingProfileForUser,
   getUserAssignedPricingProfile,
   verifyUserPricingProfileActive,
+  resolveUserWholesalePrice,
 } from "@/lib/orders";
 
 export async function GET(request: NextRequest) {
@@ -47,31 +48,49 @@ export async function GET(request: NextRequest) {
     const showPricesSetting = await getSetting("show_package_prices_to_users", "true");
     const showPrices = showPricesSetting !== "false";
 
-    const data = packages.map((p) => {
-      let distinctPrice: number | null = null;
-      if (profileNetworkRates && Array.isArray(profileNetworkRates[p.network.toUpperCase()])) {
-        const match = profileNetworkRates[p.network.toUpperCase()].find((t) => t.gbAmount === p.gbAmount);
-        if (match && typeof match.priceGHS === "number" && match.priceGHS > 0) {
-          distinctPrice = match.priceGHS;
-        }
+    // If user is a sub-agent, load parent's custom affiliate prices
+    const affPriceMap = new Map<string, number>();
+    if (showPrices && user.referredById) {
+      const affRows = await prisma.affiliatePackagePrice.findMany({
+        where: { agentId: user.referredById },
+        select: { packageId: true, priceGHS: true },
+      });
+      for (const row of affRows) {
+        if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
       }
-      if (distinctPrice == null && isCustomProfile && priceMap.has(p.gbAmount)) {
-        distinctPrice = priceMap.get(p.gbAmount)!;
-      }
-      if (distinctPrice == null) {
-        distinctPrice = p.retailPriceGHS ?? (priceMap.has(p.gbAmount) ? priceMap.get(p.gbAmount)! : null);
-      }
+    }
 
-      return {
-        id: p.id,
-        network: p.network,
-        name: p.name,
-        gbAmount: p.gbAmount,
-        description: p.description,
-        retailPriceGHS: showPrices ? p.retailPriceGHS : null,
-        price: showPrices ? distinctPrice : null,
-      };
-    });
+    const data = await Promise.all(
+      packages.map(async (p) => {
+        let distinctPrice: number | null = null;
+        if (showPrices && affPriceMap.has(p.id)) {
+          distinctPrice = await resolveUserWholesalePrice(user, p);
+        } else {
+          if (profileNetworkRates && Array.isArray(profileNetworkRates[p.network.toUpperCase()])) {
+            const match = profileNetworkRates[p.network.toUpperCase()].find((t) => t.gbAmount === p.gbAmount);
+            if (match && typeof match.priceGHS === "number" && match.priceGHS > 0) {
+              distinctPrice = match.priceGHS;
+            }
+          }
+          if (distinctPrice == null && isCustomProfile && priceMap.has(p.gbAmount)) {
+            distinctPrice = priceMap.get(p.gbAmount)!;
+          }
+          if (distinctPrice == null) {
+            distinctPrice = p.retailPriceGHS ?? (priceMap.has(p.gbAmount) ? priceMap.get(p.gbAmount)! : null);
+          }
+        }
+
+        return {
+          id: p.id,
+          network: p.network,
+          name: p.name,
+          gbAmount: p.gbAmount,
+          description: p.description,
+          retailPriceGHS: showPrices ? p.retailPriceGHS : null,
+          price: showPrices ? distinctPrice : null,
+        };
+      })
+    );
 
     const killSwitch = await prisma.systemSetting.findUnique({
       where: { key: "number_submission_page_enabled" },
