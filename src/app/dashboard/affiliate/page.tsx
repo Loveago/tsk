@@ -78,6 +78,7 @@ interface OverviewData {
   affiliateBalance: number;
   heldAffiliateBalance: number;
   availableAffiliateBalance: number;
+  storefrontBalance?: number;
   mainBalance: number;
   directSubAgentsCount: number;
   totalCommissionsEarned: number;
@@ -491,11 +492,11 @@ export default function AffiliateDashboardPage() {
 
       {/* Stats Cards */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {/* Main Wallet Link Card */}
+        {/* Storefront Wallet Card */}
         <Card className="rounded-2xl border-2 border-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/20 shadow-sm relative overflow-hidden">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-              Main Wallet Payouts
+              Storefront Wallet
             </CardTitle>
             <div className="h-9 w-9 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
               <Wallet className="h-5 w-5" />
@@ -503,12 +504,12 @@ export default function AffiliateDashboardPage() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono">
-              GHS {(overview?.mainBalance ?? 0).toFixed(2)}
+              GHS {(overview?.storefrontBalance ?? 0).toFixed(2)}
             </div>
             <div className="flex items-center justify-between mt-2">
               <span className="text-[11px] text-slate-500 font-medium">Commissions credit here</span>
               <a
-                href="/dashboard/billing"
+                href="/dashboard/storefront/wallet"
                 className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
               >
                 Withdraw <ArrowRight className="h-3 w-3" />
@@ -622,17 +623,17 @@ export default function AffiliateDashboardPage() {
             <div className="space-y-1">
               <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
                 <Wallet className="h-5 w-5 text-emerald-500" />
-                Unified Main Wallet Payouts
+                Storefront Wallet Payouts
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xl">
-                All affiliate commissions are credited directly to your Main Wallet (<strong>GHS {(overview?.mainBalance ?? 0).toFixed(2)}</strong>). You can withdraw to Mobile Money anytime from your Main Wallet page.
+                All affiliate commissions are credited directly to your Storefront Wallet (<strong>GHS {(overview?.storefrontBalance ?? 0).toFixed(2)}</strong>), completely separate from your Main Wallet. You can withdraw to Mobile Money anytime from your Storefront Wallet page.
               </p>
             </div>
             <a
-              href="/dashboard/billing"
+              href="/dashboard/storefront/wallet"
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-xs font-bold text-white transition shrink-0"
             >
-              Go to Main Wallet &amp; Withdraw <ArrowRight className="h-4 w-4" />
+              Go to Storefront Wallet &amp; Withdraw <ArrowRight className="h-4 w-4" />
             </a>
           </Card>
         </div>

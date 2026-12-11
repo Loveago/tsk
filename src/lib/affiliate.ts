@@ -385,6 +385,7 @@ export async function getAgentAffiliateOverview(agentId: string) {
   return {
     affiliateCode,
     affiliateBalance: round2(user.affiliateBalance || 0),
+    storefrontBalance: storefrontBalanceGHS,
     heldAffiliateBalance,
     availableAffiliateBalance,
     mainBalance: round2(user.balance || 0),
