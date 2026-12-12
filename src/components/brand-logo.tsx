@@ -30,6 +30,52 @@ export function BrandMark({
     lg: "h-11 w-11",
   };
 
+  if (brand.isAffiliatePortal) {
+    return (
+      <div
+        className={cn(
+          "relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-700 shadow-md shadow-emerald-600/20 ring-1 ring-white/20",
+          sizeMap[size],
+          className
+        )}
+        aria-label={brand.brandName}
+      >
+        <svg
+          viewBox="0 0 128 128"
+          className="h-full w-full p-1.5"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <defs>
+            <linearGradient id="wlRing" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+              <stop offset="100%" stopColor="#A7F3D0" stopOpacity="0.88" />
+            </linearGradient>
+          </defs>
+          {/* Outer hexagonal network frame */}
+          <path
+            d="M64 14L106 38V90L64 114L22 90V38L64 14Z"
+            stroke="url(#wlRing)"
+            strokeWidth="7"
+            strokeLinejoin="round"
+            fill="rgba(255,255,255,0.08)"
+          />
+          {/* Interconnected partner nodes */}
+          <path
+            d="M44 74L64 46L84 74M44 74H84"
+            stroke="#FFFFFF"
+            strokeWidth="7.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <circle cx="64" cy="46" r="8.5" fill="#FFFFFF" />
+          <circle cx="44" cy="74" r="7.5" fill="#A7F3D0" />
+          <circle cx="84" cy="74" r="7.5" fill="#A7F3D0" />
+        </svg>
+      </div>
+    );
+  }
+
   return (
     <div
       className={cn(
@@ -58,85 +104,59 @@ export function BrandMark({
           </radialGradient>
         </defs>
 
-        {brand.isAffiliatePortal ? (
-          <g transform="translate(18, 18) scale(0.55)">
-            <circle cx="28" cy="74" r="10" fill="url(#bmSphere)" />
-            <path
-              d="M 18 56 A 26 26 0 0 1 58 24"
-              fill="none"
-              stroke="url(#bmOrange)"
-              strokeWidth="12"
-              strokeLinecap="round"
-            />
-            <path
-              d="M 4 40 A 46 46 0 0 1 76 0"
-              fill="none"
-              stroke="url(#bmOrange)"
-              strokeWidth="14"
-              strokeLinecap="round"
-            />
-            <path
-              d="M 16 78 C 38 48 85 36 142 36 L 138 20 L 180 40 L 144 70 L 142 52 C 96 52 56 64 30 88 Z"
-              fill="url(#bmOrange)"
-            />
-          </g>
-        ) : (
-          <>
-            {/* WiFi & Arrow Mark */}
-            <g transform="translate(48, 14) scale(0.48)">
-              <circle cx="28" cy="74" r="8" fill="url(#bmSphere)" />
-              <path
-                d="M 18 56 A 26 26 0 0 1 58 24"
-                fill="none"
-                stroke="url(#bmOrange)"
-                strokeWidth="10"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 4 40 A 46 46 0 0 1 76 0"
-                fill="none"
-                stroke="url(#bmOrange)"
-                strokeWidth="12"
-                strokeLinecap="round"
-              />
-              <path
-                d="M 16 78 C 38 48 85 36 142 36 L 138 20 L 180 40 L 144 70 L 142 52 C 96 52 56 64 30 88 Z"
-                fill="url(#bmOrange)"
-              />
-            </g>
+        {/* WiFi & Arrow Mark */}
+        <g transform="translate(48, 14) scale(0.48)">
+          <circle cx="28" cy="74" r="8" fill="url(#bmSphere)" />
+          <path
+            d="M 18 56 A 26 26 0 0 1 58 24"
+            fill="none"
+            stroke="url(#bmOrange)"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 4 40 A 46 46 0 0 1 76 0"
+            fill="none"
+            stroke="url(#bmOrange)"
+            strokeWidth="12"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 16 78 C 38 48 85 36 142 36 L 138 20 L 180 40 L 144 70 L 142 52 C 96 52 56 64 30 88 Z"
+            fill="url(#bmOrange)"
+          />
+        </g>
 
-            {/* Lettermark 'tsk05' */}
-            <g transform="translate(64, 82)">
-              <text
-                textAnchor="middle"
-                fontFamily="system-ui, -apple-system, sans-serif"
-                fontSize="34"
-                fontWeight="900"
-                letterSpacing="-0.5"
-              >
-                <tspan fill="#FFFFFF">tsk</tspan>
-                <tspan fill="#FFFFFF">0</tspan>
-                <tspan fill="url(#bmOrange)">5</tspan>
-              </text>
-              <circle cx="21" cy="-10" r="4.2" fill="url(#bmSphere)" />
-            </g>
+        {/* Lettermark 'tsk05' */}
+        <g transform="translate(64, 82)">
+          <text
+            textAnchor="middle"
+            fontFamily="system-ui, -apple-system, sans-serif"
+            fontSize="34"
+            fontWeight="900"
+            letterSpacing="-0.5"
+          >
+            <tspan fill="#FFFFFF">tsk</tspan>
+            <tspan fill="#FFFFFF">0</tspan>
+            <tspan fill="url(#bmOrange)">5</tspan>
+          </text>
+          <circle cx="21" cy="-10" r="4.2" fill="url(#bmSphere)" />
+        </g>
 
-            {/* Subtitle Accent */}
-            <text
-              x="64"
-              y="106"
-              textAnchor="middle"
-              fontFamily="system-ui, -apple-system, sans-serif"
-              fontSize="12"
-              fontStyle="italic"
-              fontWeight="800"
-              letterSpacing="1.2"
-              fill="url(#bmOrange)"
-            >
-              CONNECT
-            </text>
-          </>
-        )}
+        {/* Subtitle Accent */}
+        <text
+          x="64"
+          y="106"
+          textAnchor="middle"
+          fontFamily="system-ui, -apple-system, sans-serif"
+          fontSize="12"
+          fontStyle="italic"
+          fontWeight="800"
+          letterSpacing="1.2"
+          fill="url(#bmOrange)"
+        >
+          CONNECT
+        </text>
       </svg>
     </div>
   );
@@ -165,7 +185,10 @@ export function BrandLogo({
           <span className="text-base font-black tracking-tight text-slate-900 dark:text-white sm:text-lg">
             {brand.brandPrimary}
           </span>
-          <span className="ml-1 text-base font-black italic tracking-tight text-[#FF6500] sm:text-lg">
+          <span className={cn(
+            "ml-1 text-base font-black italic tracking-tight sm:text-lg",
+            brand.isAffiliatePortal ? "text-emerald-500" : "text-[#FF6500]"
+          )}>
             {brand.brandAccent}
           </span>
         </div>
