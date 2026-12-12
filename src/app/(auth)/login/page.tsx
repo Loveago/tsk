@@ -10,12 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/input";
 import { AuthShell, AuthFooterLink } from "@/components/auth/auth-shell";
 import { useToast } from "@/components/toast";
+import { useBrand } from "@/components/brand-context";
 import { Spinner } from "@/components/shared";
 import { ArrowLeft, KeyRound, RefreshCw, CreditCard } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const brand = useBrand();
   const [serverError, setServerError] = useState<string | null>(null);
 
   // OTP State
@@ -156,7 +158,7 @@ export default function LoginPage() {
       subtitle={
         step === "otp"
           ? `Enter the 6-digit code sent to ${otpEmail}`
-          : "Sign in to your Tskconnect account"
+          : `Sign in to your ${brand.brandName} account`
       }
     >
       {serverError && (

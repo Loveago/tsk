@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { BrandLogo } from "@/components/brand-logo";
+import { useBrand } from "@/components/brand-context";
 import {
   FileText,
   ShieldCheck,
@@ -34,6 +35,7 @@ export function PolicyShell({
   lastUpdated = "1st October, 2026",
   children,
 }: PolicyShellProps) {
+  const brand = useBrand();
   const pathname = usePathname();
 
   return (
@@ -68,7 +70,7 @@ export function PolicyShell({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 rounded-full border border-yellow-400/30 bg-yellow-400/10 px-3 py-1 text-xs font-bold text-yellow-800 dark:border-yellow-400/20 dark:bg-yellow-400/5 dark:text-yellow-300">
-                <span>Tskconnect Official Policies</span>
+                <span>{brand.brandName} Official Policies</span>
                 <span className="opacity-50">·</span>
                 <span>Last Updated: {lastUpdated}</span>
               </div>
@@ -130,10 +132,10 @@ export function PolicyShell({
                 <span>Support Email</span>
               </div>
               <a
-                href="mailto:support@tskconnect.com"
+                href={`mailto:${brand.supportEmail}`}
                 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white hover:underline break-all"
               >
-                support@tskconnect.com
+                {brand.supportEmail}
               </a>
             </div>
 
@@ -170,7 +172,7 @@ export function PolicyShell({
       <footer className="mt-auto border-t border-slate-200 bg-white py-6 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-slate-900 dark:text-slate-400">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 px-4 sm:flex-row sm:px-6">
           <p>
-            © {new Date().getFullYear()} Tskconnect. All rights reserved. Republic of Ghana.
+            © {new Date().getFullYear()} {brand.brandName}. All rights reserved. Republic of Ghana.
           </p>
           <div className="flex items-center gap-4 text-xs font-medium">
             <Link href="/terms" className="hover:underline">Terms of Service</Link>

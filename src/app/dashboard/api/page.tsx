@@ -18,6 +18,7 @@ import {
   FileDown,
 } from "lucide-react";
 import { PageHeader, StatCard, Spinner } from "@/components/shared";
+import { useBrand } from "@/components/brand-context";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { ScrollableTabs } from "@/components/ui/scrollable-tabs";
@@ -101,6 +102,7 @@ export default function DeveloperDashboardPage() {
     { key: "status", label: "Status", icon: Activity },
   ];
 
+  const brand = useBrand();
   const metrics = usageData?.metrics || {};
   const isApproved = appData?.status === "APPROVED";
 
@@ -108,12 +110,12 @@ export default function DeveloperDashboardPage() {
     <div className="space-y-6">
       <PageHeader
         title="Developer API Platform"
-        description="Integrate Tskconnect mobile data fulfillment into your websites and applications."
+        description={`Integrate ${brand.brandName} mobile data fulfillment into your websites and applications.`}
         actions={
           <div className="flex items-center gap-2">
             <a
               href="/api/developer/docs/pdf"
-              download="Tskconnect-API-Documentation.pdf"
+              download={`${brand.brandName}-API-Documentation.pdf`}
             >
               <Button size="sm" variant="outline" className="gap-2 text-xs">
                 <FileDown className="h-4 w-4 text-blue-600 dark:text-blue-400" />

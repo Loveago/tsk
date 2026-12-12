@@ -58,59 +58,85 @@ export function BrandMark({
           </radialGradient>
         </defs>
 
-        {/* WiFi & Arrow Mark */}
-        <g transform="translate(48, 14) scale(0.48)">
-          <circle cx="28" cy="74" r="8" fill="url(#bmSphere)" />
-          <path
-            d="M 18 56 A 26 26 0 0 1 58 24"
-            fill="none"
-            stroke="url(#bmOrange)"
-            strokeWidth="10"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 4 40 A 46 46 0 0 1 76 0"
-            fill="none"
-            stroke="url(#bmOrange)"
-            strokeWidth="12"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 16 78 C 38 48 85 36 142 36 L 138 20 L 180 40 L 144 70 L 142 52 C 96 52 56 64 30 88 Z"
-            fill="url(#bmOrange)"
-          />
-        </g>
+        {brand.isAffiliatePortal ? (
+          <g transform="translate(18, 18) scale(0.55)">
+            <circle cx="28" cy="74" r="10" fill="url(#bmSphere)" />
+            <path
+              d="M 18 56 A 26 26 0 0 1 58 24"
+              fill="none"
+              stroke="url(#bmOrange)"
+              strokeWidth="12"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 4 40 A 46 46 0 0 1 76 0"
+              fill="none"
+              stroke="url(#bmOrange)"
+              strokeWidth="14"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 16 78 C 38 48 85 36 142 36 L 138 20 L 180 40 L 144 70 L 142 52 C 96 52 56 64 30 88 Z"
+              fill="url(#bmOrange)"
+            />
+          </g>
+        ) : (
+          <>
+            {/* WiFi & Arrow Mark */}
+            <g transform="translate(48, 14) scale(0.48)">
+              <circle cx="28" cy="74" r="8" fill="url(#bmSphere)" />
+              <path
+                d="M 18 56 A 26 26 0 0 1 58 24"
+                fill="none"
+                stroke="url(#bmOrange)"
+                strokeWidth="10"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 4 40 A 46 46 0 0 1 76 0"
+                fill="none"
+                stroke="url(#bmOrange)"
+                strokeWidth="12"
+                strokeLinecap="round"
+              />
+              <path
+                d="M 16 78 C 38 48 85 36 142 36 L 138 20 L 180 40 L 144 70 L 142 52 C 96 52 56 64 30 88 Z"
+                fill="url(#bmOrange)"
+              />
+            </g>
 
-        {/* Lettermark 'tsk05' */}
-        <g transform="translate(64, 82)">
-          <text
-            textAnchor="middle"
-            fontFamily="system-ui, -apple-system, sans-serif"
-            fontSize="34"
-            fontWeight="900"
-            letterSpacing="-0.5"
-          >
-            <tspan fill="#FFFFFF">tsk</tspan>
-            <tspan fill="#FFFFFF">0</tspan>
-            <tspan fill="url(#bmOrange)">5</tspan>
-          </text>
-          <circle cx="21" cy="-10" r="4.2" fill="url(#bmSphere)" />
-        </g>
+            {/* Lettermark 'tsk05' */}
+            <g transform="translate(64, 82)">
+              <text
+                textAnchor="middle"
+                fontFamily="system-ui, -apple-system, sans-serif"
+                fontSize="34"
+                fontWeight="900"
+                letterSpacing="-0.5"
+              >
+                <tspan fill="#FFFFFF">tsk</tspan>
+                <tspan fill="#FFFFFF">0</tspan>
+                <tspan fill="url(#bmOrange)">5</tspan>
+              </text>
+              <circle cx="21" cy="-10" r="4.2" fill="url(#bmSphere)" />
+            </g>
 
-        {/* Subtitle Accent */}
-        <text
-          x="64"
-          y="106"
-          textAnchor="middle"
-          fontFamily="system-ui, -apple-system, sans-serif"
-          fontSize="12"
-          fontStyle="italic"
-          fontWeight="800"
-          letterSpacing="1.2"
-          fill="url(#bmOrange)"
-        >
-          CONNECT
-        </text>
+            {/* Subtitle Accent */}
+            <text
+              x="64"
+              y="106"
+              textAnchor="middle"
+              fontFamily="system-ui, -apple-system, sans-serif"
+              fontSize="12"
+              fontStyle="italic"
+              fontWeight="800"
+              letterSpacing="1.2"
+              fill="url(#bmOrange)"
+            >
+              CONNECT
+            </text>
+          </>
+        )}
       </svg>
     </div>
   );

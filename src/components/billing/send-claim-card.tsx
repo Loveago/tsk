@@ -163,7 +163,7 @@ export function SendClaimCard({ onSuccess }: { onSuccess: () => void }) {
               Account Name
             </span>
             <p className="mt-0.5 text-sm font-bold text-slate-800 dark:text-slate-100">
-              {settings?.accountName ?? "Tskconnect"}
+              {settings?.accountName ?? "Partner Account"}
             </p>
           </div>
 
@@ -208,7 +208,7 @@ export function SendClaimCard({ onSuccess }: { onSuccess: () => void }) {
                 ✓ Payment Verified &amp; Credited
               </h4>
               <p className="text-xs text-emerald-700 dark:text-emerald-300">
-                {formatGHS(claimResult.amount)} has been added to your Tskconnect wallet.
+                {formatGHS(claimResult.amount)} has been added to your wallet.
               </p>
             </div>
           </div>

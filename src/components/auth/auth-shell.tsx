@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand-logo";
+import { useBrand } from "@/components/brand-context";
 
 export function AuthShell({
   title,
@@ -10,6 +13,7 @@ export function AuthShell({
   subtitle?: string;
   children: React.ReactNode;
 }) {
+  const brand = useBrand();
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-4 py-10 dark:bg-slate-950">
       <div className="mb-6">
@@ -23,7 +27,7 @@ export function AuthShell({
         <div className="mt-6">{children}</div>
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5 text-xs text-slate-400">
-        <span>Tskconnect © 2026</span>
+        <span>{brand.footerText}</span>
         <span>·</span>
         <Link href="/terms" className="hover:underline">Terms</Link>
         <span>·</span>
