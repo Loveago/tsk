@@ -138,8 +138,13 @@ export async function middleware(request: NextRequest) {
       ? await checkIsAffiliateDomain(host, request.nextUrl.origin)
       : false;
 
-  // Hide admin panel completely on the white-label affiliate domain
+  // Hide admin panel completely on the white-label affiliate domain & serve white-label favicon
   if (isAffiliateDomain) {
+    if (pathname === "/favicon.ico" || pathname === "/favicon.svg" || pathname === "/icon.svg") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/partner-icon.svg";
+      return NextResponse.rewrite(url);
+    }
     if (pathname.startsWith("/api/admin")) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

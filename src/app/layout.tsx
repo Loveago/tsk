@@ -11,13 +11,18 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     title: `${brand.brandName} — Data Bundle Distribution`,
     description: `${brand.brandName} reseller and API management platform for MTN, Telecel and AirtelTigo data bundles.`,
-    icons: {
-      icon: [
-        { url: "/favicon.ico" },
-        { url: "/icon.svg", type: "image/svg+xml" },
-      ],
-      apple: "/apple-icon.png",
-    },
+    icons: brand.isAffiliatePortal
+      ? {
+          icon: [{ url: "/partner-icon.svg", type: "image/svg+xml" }],
+          shortcut: "/partner-icon.svg",
+        }
+      : {
+          icon: [
+            { url: "/favicon.ico" },
+            { url: "/icon.svg", type: "image/svg+xml" },
+          ],
+          apple: "/apple-icon.png",
+        },
   };
 }
 
