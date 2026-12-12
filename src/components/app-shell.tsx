@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { Lock, LogOut, MessageCircle, Signal, Wallet, Plus } from "lucide-react";
 import { BrandLogo } from "@/components/brand-logo";
+import { useBrand } from "@/components/brand-context";
 import { useToast } from "@/components/toast";
 import {
   ThemeToggle,
@@ -147,6 +148,7 @@ export function AppShell({
   allowedNavHrefs?: string[];
 }) {
   const router = useRouter();
+  const brand = useBrand();
   const { toast } = useToast();
   const idle = useIdleSeconds();
   // Resolve string icon names into actual components here, client-side.
@@ -534,7 +536,7 @@ export function AppShell({
 
       <footer className="mt-4 border-t border-slate-200/70 py-4 text-center text-xs text-slate-400 dark:border-white/5 space-y-2">
         <div className={cn("mx-auto px-4", navMode === "sidebar" ? "max-w-[1600px]" : "max-w-[1440px]")}>
-          <div>{footerText || "Tskconnect © 2026"}</div>
+          <div>{brand.isAffiliatePortal ? brand.footerText : (footerText || brand.footerText)}</div>
           <div className="flex justify-center items-center gap-3 text-[11px] mt-1 text-slate-400">
             <Link href="/terms" className="hover:underline hover:text-slate-600 dark:hover:text-slate-200">Terms of Service</Link>
             <span>·</span>

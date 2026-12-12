@@ -13,6 +13,8 @@ import {
   RefreshCw,
   Eye,
   X,
+  Globe,
+  Save,
 } from "lucide-react";
 import { useToast } from "@/components/toast";
 import { Spinner } from "@/components/shared";
@@ -54,7 +56,7 @@ interface AdminWithdrawal {
 
 export default function AdminAffiliatesPage() {
   const { toast } = useToast();
-  const [tab, setTab] = React.useState<"agents" | "withdrawals">("agents");
+  const [tab, setTab] = React.useState<"agents" | "withdrawals" | "settings">("agents");
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("PENDING");
   const [loading, setLoading] = React.useState(true);
@@ -63,13 +65,23 @@ export default function AdminAffiliatesPage() {
   const [processingId, setProcessingId] = React.useState<string | null>(null);
   const [detail, setDetail] = React.useState<any | null>(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
+  const [wlSettings, setWlSettings] = React.useState({
+    portalDomain: "",
+    brandName: "PartnerConnect",
+    brandTagline: "data solutions",
+    supportEmail: "",
+    brevoSenderName: "",
+    brevoSenderEmail: "",
+  });
+  const [savingWl, setSavingWl] = React.useState(false);
 
   const loadData = React.useCallback(async () => {
     setLoading(true);
     try {
-      const [aRes, wRes] = await Promise.all([
+      const [aRes, wRes, sRes] = await Promise.all([
         fetch(`/api/admin/affiliates?search=${encodeURIComponent(search)}`),
         fetch(`/api/admin/affiliate-withdrawals?status=${encodeURIComponent(statusFilter)}`),
+        fetch("/api/admin/affiliate-settings"),
       ]);
       if (aRes.ok) {
         const aJson = await aRes.json();
@@ -78,6 +90,10 @@ export default function AdminAffiliatesPage() {
       if (wRes.ok) {
         const wJson = await wRes.json();
         setWithdrawals(wJson.withdrawals || []);
+      }
+      if (sRes.ok) {
+        const sJson = await sRes.json();
+        if (sJson.settings) setWlSettings(sJson.settings);
       }
     } catch {
       toast("Failed to load affiliate data", "error");
@@ -184,7 +200,116 @@ export default function AdminAffiliatesPage() {
             </span>
           )}
         </button>
+        <button
+          onClick={() => setTab("settings")}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+            tab === "settings"
+              ? "bg-brand-600 text-white"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+          }`}
+        >
+          <Globe className="h-4 w-4" />
+          White-Label Domain
+        </button>
       </div>
+
+      {tab === "settings" && (
+        <div className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 space-y-4 dark:border-slate-800 dark:bg-slate-900">
+          <div>
+            <h2 className="text-lg font-bold">White-Label Affiliate Portal</h2>
+            <p className="text-xs text-slate-500">
+              Affiliates visiting this domain see neutral branding with zero TSK references and are routed here by referral links.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs font-semibold">Affiliate Portal Domain</label>
+              <input
+                type="text"
+                value={wlSettings.portalDomain}
+                onChange={(e) => setWlSettings({ ...wlSettings, portalDomain: e.target.value })}
+                placeholder="e.g. partnerconnect-gh.vercel.app"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-950"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Brand Name (2 words recommended)</label>
+              <input
+                type="text"
+                value={wlSettings.brandName}
+                onChange={(e) => setWlSettings({ ...wlSettings, brandName: e.target.value })}
+                placeholder="PartnerConnect"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-950"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Brand Tagline</label>
+              <input
+                type="text"
+                value={wlSettings.brandTagline}
+                onChange={(e) => setWlSettings({ ...wlSettings, brandTagline: e.target.value })}
+                placeholder="data solutions"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-950"
+              />
+            </div>
+            <div className="space-y-1 sm:col-span-2">
+              <label className="text-xs font-semibold">Support Email</label>
+              <input
+                type="email"
+                value={wlSettings.supportEmail}
+                onChange={(e) => setWlSettings({ ...wlSettings, supportEmail: e.target.value })}
+                placeholder="support@yourdomain.com"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-950"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Brevo Sender Name (Affiliate Domain)</label>
+              <input
+                type="text"
+                value={wlSettings.brevoSenderName}
+                onChange={(e) => setWlSettings({ ...wlSettings, brevoSenderName: e.target.value })}
+                placeholder="PartnerConnect"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-950"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-semibold">Brevo Sender Email (Affiliate Domain)</label>
+              <input
+                type="email"
+                value={wlSettings.brevoSenderEmail}
+                onChange={(e) => setWlSettings({ ...wlSettings, brevoSenderEmail: e.target.value })}
+                placeholder="noreply@yourdomain.com"
+                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-950"
+              />
+            </div>
+          </div>
+          <button
+            disabled={savingWl}
+            onClick={async () => {
+              setSavingWl(true);
+              try {
+                const res = await fetch("/api/admin/affiliate-settings", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(wlSettings),
+                });
+                const json = await res.json();
+                if (!res.ok) throw new Error(json.error || "Failed to save settings");
+                setWlSettings(json.settings);
+                toast("White-label portal settings saved", "success");
+              } catch (err: any) {
+                toast(err.message || "Failed to save settings", "error");
+              } finally {
+                setSavingWl(false);
+              }
+            }}
+            className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {savingWl ? "Saving..." : "Save White-Label Settings"}
+          </button>
+        </div>
+      )}
 
       {tab === "agents" && (
         <div className="space-y-4">

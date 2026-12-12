@@ -75,6 +75,7 @@ interface Withdrawal {
 
 interface OverviewData {
   affiliateCode: string;
+  affiliatePortalOrigin?: string | null;
   affiliateBalance: number;
   heldAffiliateBalance: number;
   availableAffiliateBalance: number;
@@ -172,8 +173,9 @@ export default function AffiliateDashboardPage() {
   }, []);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const linkBase = overview?.affiliatePortalOrigin || origin;
   const affiliateUrl = overview?.affiliateCode
-    ? `${origin}/register?ref=${overview.affiliateCode}`
+    ? `${linkBase}/register?ref=${overview.affiliateCode}`
     : "";
 
   const handleCopyLink = () => {

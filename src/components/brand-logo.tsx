@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { useBrand } from "@/components/brand-context";
 
 interface BrandProps {
   className?: string;
@@ -21,6 +22,7 @@ export function BrandMark({
   className?: string;
   size?: "xs" | "sm" | "md" | "lg";
 }) {
+  const brand = useBrand();
   const sizeMap = {
     xs: "h-6 w-6",
     sm: "h-8 w-8",
@@ -35,7 +37,7 @@ export function BrandMark({
         sizeMap[size],
         className
       )}
-      aria-label="Tskconnect"
+      aria-label={brand.brandName}
     >
       <svg
         viewBox="0 0 128 128"
@@ -123,6 +125,7 @@ export function BrandLogo({
   showTagline = true,
   href,
 }: BrandProps) {
+  const brand = useBrand();
   const content = (
     <div
       className={cn(
@@ -134,15 +137,15 @@ export function BrandLogo({
       <div className="flex flex-col justify-center">
         <div className="flex items-baseline leading-none">
           <span className="text-base font-black tracking-tight text-slate-900 dark:text-white sm:text-lg">
-            tsk05
+            {brand.brandPrimary}
           </span>
           <span className="ml-1 text-base font-black italic tracking-tight text-[#FF6500] sm:text-lg">
-            connect
+            {brand.brandAccent}
           </span>
         </div>
         {showTagline && (
           <span className="mt-0.5 text-[8.5px] font-bold uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">
-            bundle solutions
+            {brand.brandTagline}
           </span>
         )}
       </div>

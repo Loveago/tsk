@@ -24,6 +24,50 @@ const LEGACY_STOREFRONT_DOMAINS = (
   .filter(Boolean);
 const ADMIN_CUSTOM_DOMAIN = (process.env.ADMIN_CUSTOM_DOMAIN || "data-deals.com").toLowerCase();
 const MAIN_DOMAIN = (process.env.MAIN_DOMAIN || "tsk05.net").toLowerCase();
+const AFFILIATE_PORTAL_DOMAINS = (process.env.AFFILIATE_PORTAL_DOMAINS || "")
+  .split(",")
+  .map((d) => d.trim().toLowerCase().replace(/^www\./, ""))
+  .filter(Boolean);
+
+// Fast in-memory Edge cache mapping host -> isAffiliatePortal
+const affiliateDomainCache = new Map<string, { isAffiliate: boolean; expiresAt: number }>();
+
+async function checkIsAffiliateDomain(host: string, origin: string): Promise<boolean> {
+  const cleanHost = host.replace(/^www\./, "").trim().toLowerCase();
+  if (!cleanHost) return false;
+  if (AFFILIATE_PORTAL_DOMAINS.includes(cleanHost)) return true;
+
+  const now = Date.now();
+  const cached = affiliateDomainCache.get(cleanHost);
+  if (cached && cached.expiresAt > now) {
+    return cached.isAffiliate;
+  }
+
+  const port = process.env.PORT || "3000";
+  const lookupUrls = [
+    `http://127.0.0.1:${port}/api/affiliate/domain-check?host=${encodeURIComponent(cleanHost)}`,
+    `${origin}/api/affiliate/domain-check?host=${encodeURIComponent(cleanHost)}`,
+  ];
+
+  for (const url of lookupUrls) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { isAffiliate?: boolean };
+        const isAffiliate = Boolean(data?.isAffiliate);
+        affiliateDomainCache.set(cleanHost, { isAffiliate, expiresAt: now + 30_000 });
+        return isAffiliate;
+      }
+    } catch {
+      // try next
+    }
+  }
+
+  return false;
+}
 
 // Fast in-memory Edge cache mapping seller custom domain -> storefront slug
 const sellerDomainCache = new Map<string, { slug: string | null; expiresAt: number }>();
@@ -84,8 +128,31 @@ export async function middleware(request: NextRequest) {
     host.startsWith("127.0.0.1") ||
     host.endsWith(".local") ||
     host.endsWith(".vercel.app");
+
+  const skipAffCheck =
+    pathname.startsWith("/api/affiliate/domain-check") ||
+    pathname.startsWith("/api/store/domain-resolve") ||
+    pathname.startsWith("/_next");
+  const isAffiliateDomain =
+    !skipAffCheck && !isCustomDomain && !isStorefrontDomain && !isMainDomain && Boolean(host)
+      ? await checkIsAffiliateDomain(host, request.nextUrl.origin)
+      : false;
+
+  // Hide admin panel completely on the white-label affiliate domain
+  if (isAffiliateDomain) {
+    if (pathname.startsWith("/api/admin")) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    if (pathname.startsWith("/admin")) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/dashboard";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
+  }
+
   const isSellerCustomDomain =
-    Boolean(host) && !isCustomDomain && !isStorefrontDomain && !isMainDomain && !isLocalhost;
+    Boolean(host) && !isAffiliateDomain && !isCustomDomain && !isStorefrontDomain && !isMainDomain && !isLocalhost;
 
   // ---------------------------------------------------------------------------
   // 1. DEDICATED ADMIN CUSTOM DOMAIN ROUTING (data-deals.com)
@@ -113,7 +180,17 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith("/legal") ||
       pathname.includes(".")
     ) {
-      return NextResponse.next();
+      if (isAffiliateDomain) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-affiliate-portal", "1");
+    return NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
+  }
+
+  return NextResponse.next();
     }
 
     // Normalize visits containing the slug (e.g. /data-deals/mtn, /data-deals, /store/data-deals/mtn)
@@ -184,7 +261,17 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith("/legal") ||
       pathname.includes(".")
     ) {
-      return NextResponse.next();
+      if (isAffiliateDomain) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-affiliate-portal", "1");
+    return NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
+  }
+
+  return NextResponse.next();
     }
 
     // Normalize legacy /store URLs to clean root URLs
@@ -245,7 +332,17 @@ export async function middleware(request: NextRequest) {
       pathname.startsWith("/legal") ||
       pathname.includes(".")
     ) {
-      return NextResponse.next();
+      if (isAffiliateDomain) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-affiliate-portal", "1");
+    return NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
+  }
+
+  return NextResponse.next();
     }
 
     const sellerSlug = await resolveSellerCustomDomainSlug(host, request.nextUrl.origin);
@@ -372,6 +469,16 @@ export async function middleware(request: NextRequest) {
       url.search = "";
       return NextResponse.redirect(url);
     }
+  }
+
+  if (isAffiliateDomain) {
+    const requestHeaders = new Headers(request.headers);
+    requestHeaders.set("x-affiliate-portal", "1");
+    return NextResponse.next({
+      request: {
+        headers: requestHeaders,
+      },
+    });
   }
 
   return NextResponse.next();

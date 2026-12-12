@@ -22,6 +22,17 @@ export async function getBrevoConfig(): Promise<BrevoConfig> {
   const dbApiKey = (await getSetting("brevo_api_key")).trim();
   const apiKey = dbApiKey || process.env.BREVO_API_KEY?.trim() || null;
 
+  const { getRequestBranding, getAffiliateWhiteLabelSettings } = await import("@/lib/whitelabel");
+  const brand = await getRequestBranding();
+  if (brand.isAffiliatePortal) {
+    const affSettings = await getAffiliateWhiteLabelSettings();
+    const affEmail = affSettings.brevoSenderEmail.trim();
+    const affName = affSettings.brevoSenderName.trim() || brand.brandName;
+    if (affEmail) {
+      return { apiKey, senderEmail: affEmail, senderName: affName };
+    }
+  }
+
   const dbSenderEmail = (await getSetting("brevo_sender_email")).trim();
   const envSenderEmail = process.env.BREVO_SENDER_EMAIL?.trim();
   const supportEmail = (await getSetting("support_email")).trim();
@@ -30,7 +41,10 @@ export async function getBrevoConfig(): Promise<BrevoConfig> {
   const dbSenderName = (await getSetting("brevo_sender_name")).trim();
   const envSenderName = process.env.BREVO_SENDER_NAME?.trim();
   const siteName = (await getSetting("site_name")).trim();
-  const senderName = dbSenderName || envSenderName || siteName || "Tskconnect";
+  const senderName =
+    brand.isAffiliatePortal
+      ? brand.brandName
+      : dbSenderName || envSenderName || siteName || "Tskconnect";
 
   return { apiKey, senderEmail, senderName };
 }

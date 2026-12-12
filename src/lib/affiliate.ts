@@ -397,8 +397,13 @@ export async function getAgentAffiliateOverview(agentId: string) {
 
   const pendingWithdrawalAmount = round2(pendingWithdrawalsAgg._sum.amount || 0);
 
+  const { getAffiliateWhiteLabelSettings } = await import("@/lib/whitelabel");
+  const wl = await getAffiliateWhiteLabelSettings();
+  const affiliatePortalOrigin = wl.portalDomain ? `https://${wl.portalDomain}` : null;
+
   return {
     affiliateCode,
+    affiliatePortalOrigin,
     affiliateBalance: round2(user.affiliateBalance || 0),
     storefrontBalance: storefrontBalanceGHS,
     heldAffiliateBalance,

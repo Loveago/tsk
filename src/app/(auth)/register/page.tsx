@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/input";
 import { AuthShell, AuthFooterLink } from "@/components/auth/auth-shell";
 import { useToast } from "@/components/toast";
+import { useBrand } from "@/components/brand-context";
 import { Spinner } from "@/components/shared";
 import { CheckCircle2, XCircle, CreditCard, ExternalLink, AlertTriangle } from "lucide-react";
 
@@ -25,6 +26,7 @@ function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { toast } = useToast();
+  const brand = useBrand();
 
   const [serverError, setServerError] = useState<string | null>(null);
   const [signupCodeMode, setSignupCodeMode] = useState<"DISABLED" | "OPTIONAL" | "REQUIRED">("OPTIONAL");
@@ -141,7 +143,7 @@ function RegisterForm() {
       return;
     }
 
-    toast("Account created. Welcome to Tskconnect!", "success");
+    toast(`Account created. Welcome to ${brand.brandName}!`, "success");
     router.push("/dashboard");
     router.refresh();
   };
