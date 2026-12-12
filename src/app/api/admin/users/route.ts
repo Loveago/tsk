@@ -24,6 +24,7 @@ export async function GET(request: NextRequest) {
     const hasOrders = searchParams.get("hasOrders");
     const hasSignupCode = searchParams.get("hasSignupCode");
     const registrationPayment = searchParams.get("registrationPayment");
+    const affiliate = searchParams.get("affiliate");
     const q = searchParams.get("q");
 
     const where: Record<string, unknown> = {};
@@ -67,6 +68,12 @@ export async function GET(request: NextRequest) {
       where.walletTransactions = { none: { type: "SIGNUP_FEE" } };
     }
 
+    if (affiliate === "yes") {
+      where.referredById = { not: null };
+    } else if (affiliate === "no") {
+      where.referredById = null;
+    }
+
     if (q) {
       where.OR = [
         { email: { contains: q, mode: "insensitive" } },
@@ -103,6 +110,14 @@ export async function GET(request: NextRequest) {
           overdraftLimit: true,
           phone: true,
           pricingProfileId: true,
+          referredById: true,
+          parentAgent: {
+            select: {
+              id: true,
+              name: true,
+              affiliateCode: true,
+            },
+          },
           lastLoginAt: true,
           createdAt: true,
           _count: { select: { orders: true } },
@@ -152,6 +167,8 @@ export async function GET(request: NextRequest) {
         overdraftLimit: u.overdraftLimit,
         phone: u.phone,
         pricingProfileId: u.pricingProfileId,
+        referredById: u.referredById,
+        parentAgent: u.parentAgent,
         lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
         _count: u._count,

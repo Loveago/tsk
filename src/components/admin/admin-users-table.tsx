@@ -54,6 +54,12 @@ export interface UserRow {
   overdraftEnabled?: boolean;
   overdraftLimit?: number;
   pricingProfileId: string | null;
+  referredById?: string | null;
+  parentAgent?: {
+    id: string;
+    name: string;
+    affiliateCode: string | null;
+  } | null;
   _count: { orders: number };
   lastLoginAt: string | null;
   signupCodeUsage?: {
@@ -172,6 +178,18 @@ export function AdminUsersTable({
                       <p className="text-xs text-slate-500 truncate" title={u.email}>
                         {u.email}
                       </p>
+                      {u.referredById && (
+                        <span
+                          className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 border border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20"
+                          title={
+                            u.parentAgent
+                              ? `Referred by ${u.parentAgent.name}${u.parentAgent.affiliateCode ? ` (${u.parentAgent.affiliateCode})` : ""}`
+                              : "Registered via affiliate link"
+                          }
+                        >
+                          Affiliate{u.parentAgent?.affiliateCode ? ` · ${u.parentAgent.affiliateCode}` : ""}
+                        </span>
+                      )}
                     </td>
                     <td className="px-2 py-2.5 text-xs font-semibold whitespace-nowrap">{u.role}</td>
                     <td className="px-2 py-2.5 whitespace-nowrap">

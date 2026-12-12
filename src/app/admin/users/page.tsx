@@ -54,6 +54,7 @@ export default function AdminUsersPage() {
   const [hasOrders, setHasOrders] = React.useState("");
   const [hasSignupCode, setHasSignupCode] = React.useState("");
   const [registrationPayment, setRegistrationPayment] = React.useState("");
+  const [affiliateFilter, setAffiliateFilter] = React.useState("");
 
   // Counts for tabs/badges
   const [counts, setCounts] = React.useState({
@@ -126,6 +127,7 @@ export default function AdminUsersPage() {
     if (hasOrders) params.set("hasOrders", hasOrders);
     if (hasSignupCode) params.set("hasSignupCode", hasSignupCode);
     if (registrationPayment) params.set("registrationPayment", registrationPayment);
+    if (affiliateFilter) params.set("affiliate", affiliateFilter);
 
     try {
       const res = await fetch(`/api/admin/users?${params}`);
@@ -141,7 +143,7 @@ export default function AdminUsersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, q, role, status, balance, overdraft, pricingProfileId, hasOrders, hasSignupCode, registrationPayment, toast]);
+  }, [page, pageSize, q, role, status, balance, overdraft, pricingProfileId, hasOrders, hasSignupCode, registrationPayment, affiliateFilter, toast]);
 
   React.useEffect(() => {
     const t = setTimeout(load, 250);
@@ -739,6 +741,20 @@ export default function AdminUsersPage() {
           <option value="paid">Registration Paid</option>
           <option value="pending">Payment Pending</option>
           <option value="exempt">Fee Exempt / Free</option>
+        </Select>
+
+        {/* Affiliate Registration Filter */}
+        <Select
+          value={affiliateFilter}
+          onChange={(e) => {
+            setAffiliateFilter(e.target.value);
+            setPage(1);
+          }}
+          className="w-44 h-9 text-xs font-medium"
+        >
+          <option value="">All Sources</option>
+          <option value="yes">Affiliate Referred</option>
+          <option value="no">Direct (Non-Affiliate)</option>
         </Select>
 
         {/* Page Size / Show All Filter */}
