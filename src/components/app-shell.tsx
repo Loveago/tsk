@@ -158,7 +158,12 @@ export function AppShell({
   }));
   let userItems: NavItem[] = [];
   if (!admin) {
-    const sendOrder = userNav.find((i) => i.href === "/dashboard/send");
+    const buyNow = userNav.find((i) => i.href === "/dashboard/buy-now");
+    const sendOrderRaw = userNav.find((i) => i.href === "/dashboard/send");
+    const sendOrder =
+      sendOrderRaw && brand.isAffiliatePortal
+        ? { ...sendOrderRaw, label: "Bulk Order" }
+        : sendOrderRaw;
     const sentOrders = userNav.find((i) => i.href === "/dashboard/orders");
     const notReceived = userNav.find((i) => i.href === "/dashboard/not-received");
     const transactions = userNav.find((i) => i.href === "/dashboard/transactions");
@@ -172,6 +177,7 @@ export function AppShell({
     const others = userNav.filter(
       (i) =>
         ![
+          "/dashboard/buy-now",
           "/dashboard/send",
           "/dashboard/orders",
           "/dashboard/not-received",
@@ -187,6 +193,7 @@ export function AppShell({
     );
 
     userItems = [
+      ...(brand.isAffiliatePortal ? [buyNow] : []),
       sendOrder,
       sentOrders,
       notReceived,
@@ -308,14 +315,31 @@ export function AppShell({
   const isStaffRole = user.role === "ADMIN" || user.role === "MANAGER" || user.role === "SECRETARY";
 
   return (
-    <div className="app-bg flex min-h-screen flex-col">
+    <div
+      className={cn(
+        "flex min-h-screen flex-col",
+        brand.isAffiliatePortal && !admin
+          ? "bg-[#F6FAF8] dark:bg-[#08100D]"
+          : "app-bg"
+      )}
+    >
       {announcement && <AnnouncementBar text={announcement} />}
       <PhonePromptModal user={user} />
 
       {/* Top header */}
-      <header className="border-b border-slate-200/70 bg-white/95 backdrop-blur dark:border-white/5 dark:bg-[#0a1120]/95">
+      <header
+        className={cn(
+          "border-b backdrop-blur",
+          brand.isAffiliatePortal && !admin
+            ? "border-emerald-200/70 bg-white/95 dark:border-emerald-500/15 dark:bg-[#0B1511]/95"
+            : "border-slate-200/70 bg-white/95 dark:border-white/5 dark:bg-[#0a1120]/95"
+        )}
+      >
         <div className={cn("mx-auto flex h-14 w-full items-center gap-2.5 px-4 sm:px-6", navMode === "sidebar" ? "max-w-[1600px]" : "max-w-[1440px]")}>
-          <BrandLogo href={admin ? "/admin" : "/dashboard/send"} size="sm" />
+          <BrandLogo
+            href={admin ? "/admin" : brand.isAffiliatePortal ? "/dashboard/buy-now" : "/dashboard/send"}
+            size="sm"
+          />
 
           <IdleIndicator idle={idle} />
 
@@ -385,7 +409,12 @@ export function AppShell({
               </Link>
               <Link
                 href="/dashboard/billing"
-                className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-brand-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-brand-700 active:scale-95 dark:bg-brand-500 dark:hover:bg-brand-600"
+                className={cn(
+                  "flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[11px] font-bold text-white transition active:scale-95",
+                  brand.isAffiliatePortal
+                    ? "bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600"
+                    : "bg-brand-600 hover:bg-brand-700 dark:bg-brand-500 dark:hover:bg-brand-600"
+                )}
                 title="Top up wallet balance"
               >
                 <Plus className="h-3 w-3 stroke-[2.5]" />

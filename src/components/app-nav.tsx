@@ -34,6 +34,7 @@ import {
   Wallet,
   Layers,
   Share2,
+  ShoppingBag,
   Globe,
   PanelLeft,
   PanelTop,
@@ -47,6 +48,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { cn } from "@/lib/utils";
+import { useBrand } from "@/components/brand-context";
 
 export type NavItem = {
   href: string;
@@ -91,6 +93,7 @@ export function resolveNavIcon(name: NavIconName | undefined): React.ComponentTy
 }
 
 export const userNav: NavItem[] = [
+  { href: "/dashboard/buy-now", label: "Buy Now", icon: ShoppingBag },
   { href: "/dashboard/send", label: "Send Order", icon: Send },
   { href: "/dashboard/orders", label: "Sent Orders", icon: ClipboardList, badge: true },
   { href: "/dashboard/not-received", label: "My Not Received", icon: FileWarning },
@@ -199,6 +202,7 @@ export interface NavBadgeData {
 /** Hook to fetch and synchronize navigation badge counters for both admin and regular users. */
 export function useNavBadges(admin?: boolean): Record<string, NavBadgeData> {
   const pathname = usePathname();
+  const brand = useBrand();
   const isAdmin = admin ?? pathname.startsWith("/admin");
   const [badges, setBadges] = React.useState<Record<string, NavBadgeData>>({});
 
@@ -298,6 +302,7 @@ export function TopTabs({
   className?: string;
 }) {
   const pathname = usePathname();
+  const brand = useBrand();
   const isAdmin = admin ?? pathname.startsWith("/admin");
   const badges = useNavBadges(isAdmin);
   const navRef = React.useRef<HTMLDivElement>(null);
@@ -411,7 +416,9 @@ export function TopTabs({
               className={cn(
                 "flex h-8 xl:h-8.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 xl:px-3 text-xs xl:text-[13px] font-semibold transition-all",
                 active
-                  ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25"
+                  ? brand.isAffiliatePortal && !isAdmin
+                    ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20"
+                    : "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25"
                   : isPending
                   ? "bg-slate-200/80 text-slate-900 opacity-90 animate-pulse dark:bg-white/15 dark:text-white"
                   : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white"
@@ -472,6 +479,7 @@ export function MobileAppNav({
   className?: string;
 }) {
   const pathname = usePathname();
+  const brand = useBrand();
   const badges = useNavBadges(currentIsAdmin);
   const [isOpen, setIsOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -583,7 +591,9 @@ export function MobileAppNav({
               className={cn(
                 "flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-all active:scale-95",
                 active
-                  ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-xs shadow-blue-600/30 font-bold"
+                  ? brand.isAffiliatePortal && !currentIsAdmin
+                    ? "bg-emerald-600 text-white shadow-xs shadow-emerald-600/30 font-bold"
+                    : "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-xs shadow-blue-600/30 font-bold"
                   : isPending
                   ? "bg-slate-200/80 text-slate-900 animate-pulse dark:bg-white/15 dark:text-white"
                   : "border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
@@ -712,7 +722,9 @@ export function MobileAppNav({
                     className={cn(
                       "flex items-center gap-3 rounded-2xl p-2.5 transition-all active:scale-[0.98]",
                       active
-                        ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25 font-semibold"
+                        ? brand.isAffiliatePortal && !currentIsAdmin
+                          ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20 font-semibold"
+                          : "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25 font-semibold"
                         : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
                     )}
                   >
@@ -772,7 +784,12 @@ export function MobileAppNav({
                 <Link
                   href={currentIsAdmin ? "/dashboard/send" : "/admin"}
                   onClick={() => setIsOpen(false)}
-                  className="flex h-10.5 w-full items-center justify-center gap-2 rounded-xl border border-brand-500/30 bg-gradient-to-r from-blue-600 to-violet-600 px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-90 active:scale-98"
+                  className={cn(
+                    "flex h-10.5 w-full items-center justify-center gap-2 rounded-xl px-4 text-xs font-bold text-white shadow-sm transition hover:opacity-90 active:scale-98",
+                    brand.isAffiliatePortal && !currentIsAdmin
+                      ? "border border-emerald-500/30 bg-emerald-600"
+                      : "border border-brand-500/30 bg-gradient-to-r from-blue-600 to-violet-600"
+                  )}
                 >
                   <span>
                     {currentIsAdmin
@@ -844,6 +861,7 @@ export function SidebarNav({
   className?: string;
 }) {
   const pathname = usePathname();
+  const brand = useBrand();
   const isAdmin = admin ?? pathname.startsWith("/admin");
   const badges = useNavBadges(isAdmin);
   const [pendingHref, setPendingHref] = React.useState<string | null>(null);
@@ -966,7 +984,9 @@ export function SidebarNav({
               className={cn(
                 "group flex h-9.5 items-center gap-2.5 rounded-xl px-3 text-xs font-semibold transition-all duration-150",
                 active
-                  ? "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25"
+                  ? brand.isAffiliatePortal && !isAdmin
+                    ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20"
+                    : "bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-md shadow-blue-600/25"
                   : isPending
                   ? "bg-slate-200/80 text-slate-900 opacity-90 animate-pulse dark:bg-white/15 dark:text-white"
                   : "text-slate-600 hover:bg-slate-100/90 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white"
