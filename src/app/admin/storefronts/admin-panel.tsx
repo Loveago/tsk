@@ -11,6 +11,7 @@ import {
   Store,
   AlertCircle,
   FileSpreadsheet,
+  Search,
 } from "lucide-react";
 import { Sheet } from "@/components/ui/sheet";
 import { Spinner } from "@/components/shared";
@@ -210,6 +211,38 @@ export function AdminStorefrontPanel({
   const [inspectDetail, setInspectDetail] = React.useState<DetailUserWallet | null>(null);
   const [inspectTab, setInspectTab] = React.useState<"ledger" | "withdrawals" | "orders">("ledger");
   const [orderSearch, setOrderSearch] = React.useState("");
+  const [storeSearch, setStoreSearch] = React.useState("");
+
+  const filteredStorefronts = React.useMemo(() => {
+    const raw = storeSearch.trim().toLowerCase();
+    if (!raw) return storefronts;
+    const digits = raw.replace(/\D/g, "");
+    const tokens = raw.split(/\s+/).filter(Boolean);
+    return storefronts.filter((s) => {
+      const hay = [
+        s.name,
+        s.slug,
+        s.customDomain,
+        s.userName,
+        s.userEmail,
+        s.userPhone,
+        s.owner,
+        s.status,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (hay.includes(raw)) return true;
+      if (tokens.length > 1 && tokens.every((t) => hay.includes(t))) return true;
+      if (digits.length >= 4 && s.userPhone) {
+        const phoneDigits = s.userPhone.replace(/\D/g, "");
+        if (phoneDigits.includes(digits) || (digits.startsWith("0") && phoneDigits.includes(digits.slice(1)))) {
+          return true;
+        }
+      }
+      return false;
+    });
+  }, [storefronts, storeSearch]);
 
   async function openWalletDrawer(targetUserId: string) {
     setInspectUserId(targetUserId);
@@ -483,17 +516,39 @@ export function AdminStorefrontPanel({
 
       {/* Storefront list with Wallets */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
           <h2 className="text-sm font-bold uppercase tracking-wide text-slate-500">
-            Storefronts &amp; Reseller Wallets ({storefronts.length})
+            Storefronts &amp; Reseller Wallets ({filteredStorefronts.length}{storeSearch.trim() ? ` of ${storefronts.length}` : ""})
           </h2>
-          <Link
-            href="/admin/storefronts/wallets"
-            className="flex items-center gap-1.5 text-xs font-bold text-brand-600 hover:underline dark:text-brand-400"
-          >
-            <Wallet className="h-3.5 w-3.5" />
-            <span>Open Dedicated Wallets Tracker &amp; Ledger →</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={storeSearch}
+                onChange={(e) => setStoreSearch(e.target.value)}
+                placeholder="Search store, slug, owner, email, phone..."
+                className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-xs outline-none focus:border-brand-500 dark:border-slate-800 dark:bg-slate-900"
+              />
+              {storeSearch && (
+                <button
+                  type="button"
+                  onClick={() => setStoreSearch("")}
+                  aria-label="Clear store search"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+            <Link
+              href="/admin/storefronts/wallets"
+              className="flex items-center gap-1.5 text-xs font-bold text-brand-600 hover:underline dark:text-brand-400"
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              <span>Open Dedicated Wallets Tracker &amp; Ledger →</span>
+            </Link>
+          </div>
         </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#0d1526]">
@@ -510,10 +565,10 @@ export function AdminStorefrontPanel({
               </tr>
             </thead>
             <tbody>
-              {storefronts.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-500">No storefronts yet</td></tr>
+              {filteredStorefronts.length === 0 && (
+                <tr><td colSpan={7} className="px-4 py-6 text-center text-slate-500">{storeSearch.trim() ? "No storefronts match your search" : "No storefronts yet"}</td></tr>
               )}
-              {storefronts.map((s) => (
+              {filteredStorefronts.map((s) => (
                 <tr key={s.id} className="border-t border-slate-100 dark:border-slate-800 hover:bg-slate-50/60 dark:hover:bg-white/[0.02]">
                   <td className="px-4 py-3">
                     <button

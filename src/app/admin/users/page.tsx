@@ -611,7 +611,7 @@ export default function AdminUsersPage() {
       {/* Advanced Filter Toolbar */}
       <div className="flex flex-wrap items-center gap-2.5">
         <Input
-          placeholder="Search name, email, phone, or REG-…"
+          placeholder="Search full name, email, phone, or REG-…"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);

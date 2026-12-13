@@ -74,13 +74,44 @@ export async function GET(request: NextRequest) {
       where.referredById = null;
     }
 
-    if (q) {
-      where.OR = [
-        { email: { contains: q, mode: "insensitive" } },
-        { name: { contains: q, mode: "insensitive" } },
-        { phone: { contains: q, mode: "insensitive" } },
-        { walletTransactions: { some: { type: "SIGNUP_FEE", reference: { contains: q, mode: "insensitive" } } } },
+    if (q && q.trim()) {
+      const trimmed = q.trim();
+      const digits = trimmed.replace(/\D/g, "");
+      const phoneVariants = new Set<string>([trimmed]);
+      if (digits.length >= 6) {
+        phoneVariants.add(digits);
+        if (digits.startsWith("0") && digits.length === 10) {
+          phoneVariants.add(`233${digits.slice(1)}`);
+          phoneVariants.add(`+233${digits.slice(1)}`);
+          phoneVariants.add(digits.slice(1));
+        } else if (digits.startsWith("233") && digits.length === 12) {
+          phoneVariants.add(`0${digits.slice(3)}`);
+          phoneVariants.add(`+${digits}`);
+          phoneVariants.add(digits.slice(3));
+        }
+      }
+
+      const nameTokens = trimmed.split(/\s+/).filter(Boolean);
+      const orClauses: Array<Record<string, unknown>> = [
+        { email: { contains: trimmed, mode: "insensitive" } },
+        { name: { contains: trimmed, mode: "insensitive" } },
+        ...Array.from(phoneVariants).map((pv) => ({
+          phone: { contains: pv, mode: "insensitive" },
+        })),
+        {
+          walletTransactions: {
+            some: { type: "SIGNUP_FEE", reference: { contains: trimmed, mode: "insensitive" } },
+          },
+        },
       ];
+
+      if (nameTokens.length > 1) {
+        orClauses.push({
+          AND: nameTokens.map((tok) => ({ name: { contains: tok, mode: "insensitive" } })),
+        });
+      }
+
+      where.OR = orClauses;
     }
 
     const [
