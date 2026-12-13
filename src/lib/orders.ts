@@ -157,7 +157,7 @@ export async function getDefaultProfileId(): Promise<string | null> {
 }
 
 export async function getUserAssignedPricingProfile(
-  userIdOrUser: string | { id?: string; role?: string; pricingProfileId?: string | null },
+  userIdOrUser: string | { id?: string; role?: string; pricingProfileId?: string | null; referredById?: string | null },
   options: { skipPromo?: boolean } = {}
 ) {
   const targetUserId =
@@ -166,9 +166,25 @@ export async function getUserAssignedPricingProfile(
   if (!options.skipPromo) {
     const promo = await getActivePromoProfile();
     if (promo) {
-      const excludedIds = await getPromoExcludedUserIds();
-      if (!targetUserId || !excludedIds.has(targetUserId)) {
-        return promo;
+      let isAffiliateUser =
+        typeof userIdOrUser !== "string" && Boolean(userIdOrUser?.referredById);
+      if (
+        !isAffiliateUser &&
+        targetUserId &&
+        (typeof userIdOrUser === "string" || userIdOrUser?.referredById === undefined)
+      ) {
+        const refRow = await prisma.user.findUnique({
+          where: { id: targetUserId },
+          select: { referredById: true },
+        });
+        isAffiliateUser = Boolean(refRow?.referredById);
+      }
+
+      if (!isAffiliateUser) {
+        const excludedIds = await getPromoExcludedUserIds();
+        if (!targetUserId || !excludedIds.has(targetUserId)) {
+          return promo;
+        }
       }
     }
   }
