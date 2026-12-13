@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { useBrand } from "@/components/brand-context";
 
 interface TourStep {
   id: string;
@@ -120,6 +121,7 @@ const STORAGE_KEY = "tsk_user_walkthrough_completed_v1";
 
 export function UserWalkthrough({ userName }: { userName?: string }) {
   const router = useRouter();
+  const brand = useBrand();
   const [isOpen, setIsOpen] = React.useState(false);
   const [mode, setMode] = React.useState<"welcome" | "tour" | "completed">("welcome");
   const [currentStep, setCurrentStep] = React.useState(0);
@@ -458,7 +460,7 @@ export function UserWalkthrough({ userName }: { userName?: string }) {
 
               <button
                 type="button"
-                onClick={() => handleFinish("/dashboard/send")}
+                onClick={() => handleFinish(brand.isAffiliatePortal ? "/dashboard/buy-now" : "/dashboard/send")}
                 className="group relative flex flex-col justify-between rounded-2xl border-2 border-slate-200 bg-white p-4 shadow-sm transition-all hover:border-brand-500 hover:shadow-md dark:border-white/10 dark:bg-white/5 dark:hover:border-brand-400 cursor-pointer"
               >
                 <div className="flex items-center justify-between w-full">

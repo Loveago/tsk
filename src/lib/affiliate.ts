@@ -455,7 +455,7 @@ export async function getAgentAffiliatePricingSheet(agentId: string) {
   const [packages, customPrices] = await Promise.all([
     prisma.dataPackage.findMany({
       where: { active: true },
-      orderBy: [{ network: "asc" }, { sortOrder: "asc" }, { gbAmount: "asc" }],
+      orderBy: [{ network: "asc" }, { gbAmount: "asc" }, { sortOrder: "asc" }],
     }),
     prisma.affiliatePackagePrice.findMany({
       where: { agentId },
