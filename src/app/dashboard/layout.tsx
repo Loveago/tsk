@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { isOrderProcessingHalted } from "@/lib/orders";
 import { getStorefrontForUser } from "@/lib/storefront";
+import { getRequestBranding } from "@/lib/whitelabel";
 import { prisma } from "@/lib/prisma";
 import { AppShell } from "@/components/app-shell";
 
@@ -15,7 +16,10 @@ export default async function DashboardLayout({
   const halted = await isOrderProcessingHalted();
 
   const [
+    brand,
     announcementSetting,
+    affAnnouncementModeSetting,
+    affAnnouncementSetting,
     supportWhatsappSetting,
     storefrontEnabledSetting,
     maintenanceModeSetting,
@@ -25,7 +29,10 @@ export default async function DashboardLayout({
     footerTextSetting,
     lowBalanceSetting,
   ] = await Promise.all([
+    getRequestBranding(),
     prisma.systemSetting.findUnique({ where: { key: "site_announcement" } }),
+    prisma.systemSetting.findUnique({ where: { key: "affiliate_announcement_mode" } }),
+    prisma.systemSetting.findUnique({ where: { key: "affiliate_announcement" } }),
     prisma.systemSetting.findUnique({ where: { key: "support_whatsapp" } }),
     prisma.systemSetting.findUnique({ where: { key: "storefront_feature_enabled" } }),
     prisma.systemSetting.findUnique({ where: { key: "maintenance_mode_enabled" } }),
@@ -50,9 +57,19 @@ export default async function DashboardLayout({
     ? [{ href: "/dashboard/storefront", label: "My Storefront", icon: "store" as const }]
     : [{ href: "/dashboard/storefront/apply", label: "Open Storefront", icon: "store" as const }];
 
+  const affMode = (affAnnouncementModeSetting?.value || "INHERIT").toUpperCase();
+  let baseAnnouncement: string | null = announcementSetting?.value?.trim() || null;
+  if (brand.isAffiliatePortal) {
+    if (affMode === "OFF") {
+      baseAnnouncement = null;
+    } else if (affMode === "CUSTOM") {
+      baseAnnouncement = affAnnouncementSetting?.value?.trim() || null;
+    }
+  }
+
   let announcement = halted
     ? "WE ARE CURRENTLY UNAVAILABLE — ORDER PROCESSING IS PAUSED. PLEASE CHECK BACK SOON."
-    : announcementSetting?.value?.trim() || null;
+    : baseAnnouncement;
 
   const lowBalanceThreshold = lowBalanceSetting?.value ? parseFloat(lowBalanceSetting.value) : 5;
   if (user.balance < lowBalanceThreshold) {

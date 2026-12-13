@@ -313,6 +313,8 @@ export const settingsSchema = z.object({
   support_whatsapp: z.string().max(40).optional(),
   site_name: z.string().max(80).optional(),
   site_announcement: z.string().max(300).optional(),
+  affiliate_announcement_mode: z.enum(["INHERIT", "CUSTOM", "OFF"]).optional(),
+  affiliate_announcement: z.string().max(300).optional(),
   default_momo_number: z.string().max(40).optional(),
   contact_email: z.string().max(80).optional(),
   mtn_number_verification_enabled: z.enum(["true", "false"]).optional(),

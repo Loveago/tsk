@@ -1067,6 +1067,69 @@ export default function AdminSettingsPage() {
               </div>
             </div>
 
+            {/* Affiliate Domain Notification Control */}
+            <div className="rounded-2xl border border-emerald-200/80 bg-white p-5 shadow-sm dark:border-emerald-500/20 dark:bg-slate-900 space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                    <Globe className="h-4 w-4 text-emerald-500" /> Affiliate Domain Notification
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Control what scrolling notification banner appears for users on your white-label affiliate domain.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={saving}
+                  onClick={() => save()}
+                >
+                  Save Affiliate Banner
+                </Button>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label>Notification Mode</Label>
+                  <select
+                    value={settings.affiliate_announcement_mode || "INHERIT"}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, affiliate_announcement_mode: e.target.value }))
+                    }
+                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-950"
+                  >
+                    <option value="INHERIT">Same as Main Site (Inherit Global Banner)</option>
+                    <option value="CUSTOM">Custom Message for Affiliate Domain</option>
+                    <option value="OFF">Off (Hide Notification on Affiliate Domain)</option>
+                  </select>
+                </div>
+              </div>
+
+              {(settings.affiliate_announcement_mode || "INHERIT") === "CUSTOM" && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label>Custom Affiliate Banner Message</Label>
+                    {settings.affiliate_announcement && (
+                      <button
+                        type="button"
+                        onClick={() => setSettings((s) => ({ ...s, affiliate_announcement: "" }))}
+                        className="text-xs text-rose-500 hover:text-rose-600 font-medium"
+                      >
+                        Clear Message
+                      </button>
+                    )}
+                  </div>
+                  <Textarea
+                    rows={2}
+                    value={settings.affiliate_announcement ?? ""}
+                    onChange={(e) =>
+                      setSettings((s) => ({ ...s, affiliate_announcement: e.target.value }))
+                    }
+                    placeholder="Enter notification text shown only on the affiliate domain..."
+                  />
+                </div>
+              )}
+            </div>
+
             {/* Pre-typed Templates Management */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
               <div>
