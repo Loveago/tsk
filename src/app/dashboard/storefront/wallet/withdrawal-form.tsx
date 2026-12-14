@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Lock, CheckCircle2, AlertCircle, RefreshCw, ShieldCheck } from "lucide-react";
+import { calculateMoMoWithdrawalFeeGHS } from "@/lib/withdrawal-fees";
 
 export interface PendingWithdrawalInfo {
   amountGHS: number;
@@ -105,8 +106,8 @@ export function WithdrawalForm({
       return;
     }
 
-    if (numAmount <= feeGHS) {
-      setMsg({ kind: "err", text: `Withdrawal amount must be greater than the GHS ${feeGHS.toFixed(2)} fee` });
+    if (numAmount <= dynamicFeeGHS) {
+      setMsg({ kind: "err", text: `Withdrawal amount must be greater than the GHS ${dynamicFeeGHS.toFixed(2)} fee` });
       return;
     }
 
@@ -158,9 +159,10 @@ export function WithdrawalForm({
   const isFormLocked = pending || disabled;
   const isNumberComplete = momoNumber.replace(/\D/g, "").length === 10;
   const numAmount = parseFloat(amount || "0");
-  const netPayout = Math.max(0, numAmount - feeGHS);
+  const dynamicFeeGHS = numAmount > 0 ? calculateMoMoWithdrawalFeeGHS(numAmount) : feeGHS;
+  const netPayout = Math.max(0, Math.round((numAmount - dynamicFeeGHS) * 100) / 100);
   const belowMinimum = numAmount < minWithdrawalGHS;
-  const belowFee = numAmount <= feeGHS;
+  const belowFee = numAmount <= dynamicFeeGHS;
 
   return (
     <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#0d1526]">
@@ -213,7 +215,7 @@ export function WithdrawalForm({
       )}
 
       <p className="text-xs text-slate-500">
-        Minimum GHS 50.00 · Available: <strong className="text-slate-800 dark:text-slate-200">GHS {(available / 100).toFixed(2)}</strong> · Withdrawal fee: <span className="font-semibold text-slate-700 dark:text-slate-300">GHS 1.00</span>
+        Available: <strong className="text-slate-800 dark:text-slate-200">GHS {(available / 100).toFixed(2)}</strong> · MoMo fee: <span className="font-semibold text-slate-700 dark:text-slate-300">GHS 0.50 (≤50) / 1% (max GHS 20)</span>
       </p>
 
       {/* Step 1: Telco & MoMo Number */}
@@ -336,8 +338,8 @@ export function WithdrawalForm({
               <span className="font-medium text-slate-700 dark:text-slate-300">GHS {numAmount.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-slate-500 dark:text-slate-400">
-              <span>Withdrawal fee:</span>
-              <span className="font-medium text-red-500">- GHS {feeGHS.toFixed(2)}</span>
+              <span>MTN MoMo fee:</span>
+              <span className="font-medium text-red-500">- GHS {dynamicFeeGHS.toFixed(2)}</span>
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900 dark:border-slate-700 dark:text-white">
               <span>Net payout to {verifiedName}:</span>
@@ -375,7 +377,7 @@ export function WithdrawalForm({
         ) : belowMinimum ? (
           <span>Enter Amount (Min GHS {minWithdrawalGHS.toFixed(2)})</span>
         ) : belowFee ? (
-          <span>Amount Must Exceed GHS {feeGHS.toFixed(2)} Fee</span>
+          <span>Amount Must Exceed GHS {dynamicFeeGHS.toFixed(2)} Fee</span>
         ) : (
           <span>Withdraw GHS {netPayout.toFixed(2)} to {verifiedName}</span>
         )}

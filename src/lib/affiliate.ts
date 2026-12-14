@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { resolveUserWholesalePrice } from "@/lib/orders";
+import { calculateMoMoWithdrawalFeeGHS } from "@/lib/withdrawal-fees";
 
 export const MAX_AFFILIATE_TIERS = 5;
 export const AFFILIATE_HOLD_HOURS = 24;
@@ -693,13 +694,19 @@ export async function requestAffiliateWithdrawal(
     throw new Error("You already have a pending affiliate MoMo withdrawal awaiting approval");
   }
 
+  const momoFee = calculateMoMoWithdrawalFeeGHS(amount);
+  const netMomoAmount = round2(amount - momoFee);
+  if (netMomoAmount <= 0) {
+    throw new Error(`Withdrawal amount must exceed the GHS ${momoFee.toFixed(2)} MoMo fee`);
+  }
+
   return prisma.$transaction(async (tx) => {
     const withdrawal = await tx.affiliateWithdrawal.create({
       data: {
         userId: agentId,
         amount,
-        fee: 0,
-        netAmount: amount,
+        fee: momoFee,
+        netAmount: netMomoAmount,
         payoutMethod: "MOMO",
         network: input.network || null,
         momoNumber: input.momoNumber || null,

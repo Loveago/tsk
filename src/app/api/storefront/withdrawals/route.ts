@@ -15,6 +15,7 @@ import {
   withdrawalCode,
   applyLedgerEntry,
 } from "@/lib/storefront";
+import { calculateMoMoWithdrawalFeePesewas } from "@/lib/withdrawal-fees";
 
 const activeWithdrawalUsers = new Set<string>();
 
@@ -79,11 +80,9 @@ export async function POST(request: NextRequest) {
       return apiError(400, `Maximum withdrawal is GHS ${fromPesewas(dynamicMaxWithdrawalP).toFixed(2)}`);
     }
 
-    // Apply 1 GHS (100 pesewas) fixed fee for withdrawals
-    const fixedFeeSetting = await prisma.systemSetting.findUnique({
-      where: { key: "storefront_withdrawal_fee_fixed" },
-    });
-    const feeP = fixedFeeSetting?.value ? toPesewas(parseFloat(fixedFeeSetting.value)) : 100; // 100 pesewas = 1 GHS
+    // Apply official MTN MoMo cash-out fee schedule
+    // (GHS 0.50 up to GHS 50, 1% up to GHS 1,999.99, capped at GHS 20.00)
+    const feeP = calculateMoMoWithdrawalFeePesewas(amount);
 
     if (amount <= feeP) {
       return apiError(400, `Withdrawal amount must be greater than the GHS ${fromPesewas(feeP).toFixed(2)} fee`);
