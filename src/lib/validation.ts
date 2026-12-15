@@ -519,9 +519,12 @@ export const storefrontCheckoutSchema = z.object({
     .trim()
     .regex(/^0\d{9}$/, "Enter a valid 10-digit number starting with 0"),
   customerEmail: z
-    .string()
-    .trim()
-    .email("Enter a valid email address for your payment receipt"),
+    .union([
+      z.string().trim().email("Enter a valid email address for your payment receipt"),
+      z.literal(""),
+    ])
+    .nullish()
+    .transform((v) => (v && v.length > 0 ? v.toLowerCase() : null)),
 });
 
 export const storefrontTrackSchema = z.object({

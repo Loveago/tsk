@@ -178,8 +178,11 @@ export async function POST(
         origin = `${proto}://${storefront.customDomain}`;
       }
 
+      const paystackEmail =
+        input.customerEmail || `customer.${input.customerPhone}@receipt.datadgh.com`;
+
       const authorization = await initializeTransaction({
-        email: input.customerEmail,
+        email: paystackEmail,
         amountPesewas: totalPesewas,
         reference: paymentReference,
         callbackUrl: `${origin}/api/store/paystack/callback`,
@@ -187,7 +190,7 @@ export async function POST(
           storefrontOrderId: row.id,
           slug,
           seq,
-          customerEmail: input.customerEmail,
+          customerEmail: input.customerEmail ?? undefined,
           customerPhone: input.customerPhone,
           sellingPrice,
           feePesewas,

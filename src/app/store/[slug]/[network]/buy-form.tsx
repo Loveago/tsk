@@ -86,7 +86,9 @@ export function NetworkBuyForm({ slug, products, network, storeName }: NetworkBu
   }, [modalOpen, busy]);
 
   const phoneValid = /^0\d{9}$/.test(phone.trim());
-  const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const emailTrimmed = email.trim();
+  const emailValid =
+    emailTrimmed === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed);
 
   const openCheckout = (product: Product) => {
     setSelected(product);
@@ -109,7 +111,7 @@ export function NetworkBuyForm({ slug, products, network, storeName }: NetworkBu
       return;
     }
     if (!emailValid) {
-      setError("Enter a valid email address so Paystack can send your payment receipt.");
+      setError("Enter a valid email address or leave it blank.");
       return;
     }
 
@@ -119,7 +121,11 @@ export function NetworkBuyForm({ slug, products, network, storeName }: NetworkBu
     try {
       // Remember customer details for future checkouts
       try {
-        localStorage.setItem("storefront_customer_email", email.trim().toLowerCase());
+        if (emailTrimmed) {
+          localStorage.setItem("storefront_customer_email", emailTrimmed.toLowerCase());
+        } else {
+          localStorage.removeItem("storefront_customer_email");
+        }
         localStorage.setItem("storefront_customer_phone", phone.trim());
       } catch {
         // Ignore localStorage write errors
@@ -131,7 +137,7 @@ export function NetworkBuyForm({ slug, products, network, storeName }: NetworkBu
         body: JSON.stringify({
           packageId: selected.packageId,
           customerPhone: phone.trim(),
-          customerEmail: email.trim().toLowerCase(),
+          ...(emailTrimmed ? { customerEmail: emailTrimmed.toLowerCase() } : {}),
         }),
       });
 
@@ -378,9 +384,12 @@ export function NetworkBuyForm({ slug, products, network, storeName }: NetworkBu
                     htmlFor="popup-receipt-email"
                     className="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300"
                   >
-                    Email Address (Payment Receipt) <span className="text-red-500">*</span>
+                    Email Address{" "}
+                    <span className="font-normal normal-case text-slate-400">
+                      (Optional)
+                    </span>
                   </label>
-                  {email && emailValid && (
+                  {emailTrimmed && emailValid && (
                     <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                       Receipt email valid
                     </span>
@@ -398,18 +407,17 @@ export function NetworkBuyForm({ slug, products, network, storeName }: NetworkBu
                     disabled={busy}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
+                    placeholder="you@example.com (optional)"
                     className="h-12 w-full rounded-2xl border border-slate-200 bg-white pl-10 pr-10 text-base text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-yellow-400 focus:ring-2 focus:ring-yellow-400/20 caret-yellow-500 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:caret-yellow-400"
-                    required
                   />
-                  {emailValid && (
+                  {emailTrimmed && emailValid && (
                     <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3.5 text-emerald-500">
                       <CheckCircle2 className="h-4 w-4" />
                     </div>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Your Paystack payment receipt &amp; order tracking link will be sent here.
+                  Optional — add your email if you want Paystack to send a payment receipt.
                 </p>
               </div>
 
