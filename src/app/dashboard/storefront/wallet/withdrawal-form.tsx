@@ -215,7 +215,7 @@ export function WithdrawalForm({
       )}
 
       <p className="text-xs text-slate-500">
-        Available: <strong className="text-slate-800 dark:text-slate-200">GHS {(available / 100).toFixed(2)}</strong> · MoMo fee: <span className="font-semibold text-slate-700 dark:text-slate-300">GHS 0.50 (≤50) / 1% (max GHS 20)</span>
+        Available: <strong className="text-slate-800 dark:text-slate-200">GHS {(available / 100).toFixed(2)}</strong> · MoMo fee: <span className="font-semibold text-slate-700 dark:text-slate-300">GHS 1.00 (&lt;100) / 1% (100+)</span>
       </p>
 
       {/* Step 1: Telco & MoMo Number */}
@@ -338,7 +338,7 @@ export function WithdrawalForm({
               <span className="font-medium text-slate-700 dark:text-slate-300">GHS {numAmount.toFixed(2)}</span>
             </div>
             <div className="flex justify-between text-slate-500 dark:text-slate-400">
-              <span>MTN MoMo fee:</span>
+              <span>Withdrawal fee:</span>
               <span className="font-medium text-red-500">- GHS {dynamicFeeGHS.toFixed(2)}</span>
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-1.5 font-bold text-slate-900 dark:border-slate-700 dark:text-white">
