@@ -6,15 +6,47 @@ export interface ActorInfo {
   label: string;
 }
 
-/** Generates the next unique batch code, e.g. CF-BATCH-000184. */
+let orderBatchSeqReady = false;
+
+async function ensureOrderBatchSequence(): Promise<void> {
+  if (orderBatchSeqReady) return;
+  await prisma.$executeRawUnsafe(
+    `CREATE SEQUENCE IF NOT EXISTS order_batch_code_seq START WITH 1`
+  );
+  await prisma.$executeRawUnsafe(`
+    SELECT setval(
+      'order_batch_code_seq',
+      GREATEST(
+        COALESCE((
+          SELECT MAX(substring("batchCode" FROM '^CF-BATCH-([0-9]+)$')::bigint)
+          FROM "OrderBatch"
+          WHERE "batchCode" ~ '^CF-BATCH-[0-9]+$'
+        ), 0),
+        (SELECT COUNT(*)::bigint FROM "OrderBatch"),
+        (SELECT last_value FROM order_batch_code_seq)
+      ),
+      true
+    )
+  `);
+  orderBatchSeqReady = true;
+}
+
+/** Generates the next unique batch code atomically using a PostgreSQL sequence. */
 export async function nextBatchCode(): Promise<string> {
-  const count = await prisma.orderBatch.count();
-  for (let i = 0; i < 50; i += 1) {
-    const code = `CF-BATCH-${String(count + 1 + i).padStart(6, "0")}`;
-    const exists = await prisma.orderBatch.findUnique({ where: { batchCode: code }, select: { id: true } });
+  await ensureOrderBatchSequence();
+  for (let i = 0; i < 20; i += 1) {
+    const rows = await prisma.$queryRawUnsafe<Array<{ n: bigint }>>(
+      `SELECT nextval('order_batch_code_seq') AS n`
+    );
+    const seqNum = Number(rows[0]?.n ?? 0);
+    const code = `CF-BATCH-${String(seqNum).padStart(6, "0")}`;
+    const exists = await prisma.orderBatch.findUnique({
+      where: { batchCode: code },
+      select: { id: true },
+    });
     if (!exists) return code;
   }
-  return `CF-BATCH-${Date.now().toString().slice(-8)}`;
+  return `CF-BATCH-${Date.now().toString().slice(-8)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
 }
 
 /** Generates the next unique export code, e.g. CF-EXPORT-00091. */

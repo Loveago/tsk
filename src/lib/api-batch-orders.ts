@@ -595,138 +595,153 @@ export async function handleBatchOrderSubmission({
   }
 
   // 6. Transactionally create OrderBatch and individual Order records
-  const batchCode = await nextBatchCode();
   const batchNetwork = validEntries[0]?.network || "MTN";
   const totalGb = validEntries.reduce((sum, e) => sum + e.gbAmount, 0);
-  const finalRef = reference || batchCode;
 
-  let result: { orderBatch: any; createdOrders: any[] };
-  try {
-    result = await prisma.$transaction(async (tx) => {
-      if (!authContext.isSandbox) {
-        const liveUser = await tx.user.findUnique({
-          where: { id: authContext.userId },
-          select: { balance: true, overdraftEnabled: true, overdraftLimit: true },
-        });
-        const liveLimit = liveUser?.overdraftLimit ?? 0;
-        const minBalanceRequired = !liveUser?.overdraftEnabled
-          ? Number((totalCost - 0.0001).toFixed(4))
-          : liveLimit > 0
-          ? Number((totalCost - liveLimit - 0.0001).toFixed(4))
-          : undefined;
+  let batchCode = await nextBatchCode();
+  let finalRef = reference || batchCode;
+  let result: { orderBatch: any; createdOrders: any[] } | null = null;
+  const maxBatchAttempts = 3;
+  for (let attempt = 1; attempt <= maxBatchAttempts; attempt++) {
+    try {
+      result = await prisma.$transaction(async (tx) => {
+        if (!authContext.isSandbox) {
+          const liveUser = await tx.user.findUnique({
+            where: { id: authContext.userId },
+            select: { balance: true, overdraftEnabled: true, overdraftLimit: true },
+          });
+          const liveLimit = liveUser?.overdraftLimit ?? 0;
+          const minBalanceRequired = !liveUser?.overdraftEnabled
+            ? Number((totalCost - 0.0001).toFixed(4))
+            : liveLimit > 0
+            ? Number((totalCost - liveLimit - 0.0001).toFixed(4))
+            : undefined;
 
-        const debited = await tx.user.updateMany({
-          where: {
-            id: authContext.userId,
-            status: "ACTIVE",
-            ...(minBalanceRequired !== undefined
-              ? { balance: { gte: minBalanceRequired } }
-              : { overdraftEnabled: true }),
-          },
-          data: {
-            balance: { decrement: totalCost },
-          },
-        });
+          const debited = await tx.user.updateMany({
+            where: {
+              id: authContext.userId,
+              status: "ACTIVE",
+              ...(minBalanceRequired !== undefined
+                ? { balance: { gte: minBalanceRequired } }
+                : { overdraftEnabled: true }),
+            },
+            data: {
+              balance: { decrement: totalCost },
+            },
+          });
 
-        if (debited.count === 0) {
-          throw new ApiError(
-            "INSUFFICIENT_BALANCE",
-            liveUser?.overdraftEnabled && liveLimit > 0
-              ? `Insufficient wallet balance. Batch requires GHS ${totalCost.toFixed(2)}, which exceeds overdraft limit of GHS ${liveLimit.toFixed(2)} (balance: GHS ${(liveUser?.balance ?? 0).toFixed(2)})`
-              : `Insufficient wallet balance. Batch requires GHS ${totalCost.toFixed(2)}, available: GHS ${(liveUser?.balance ?? user.balance ?? 0).toFixed(2)}`,
-            402
-          );
+          if (debited.count === 0) {
+            throw new ApiError(
+              "INSUFFICIENT_BALANCE",
+              liveUser?.overdraftEnabled && liveLimit > 0
+                ? `Insufficient wallet balance. Batch requires GHS ${totalCost.toFixed(2)}, which exceeds overdraft limit of GHS ${liveLimit.toFixed(2)} (balance: GHS ${(liveUser?.balance ?? 0).toFixed(2)})`
+                : `Insufficient wallet balance. Batch requires GHS ${totalCost.toFixed(2)}, available: GHS ${(liveUser?.balance ?? user.balance ?? 0).toFixed(2)}`,
+              402
+            );
+          }
         }
-      }
 
-      const isTest = authContext.isSandbox;
-      const now = new Date();
-      const initialStatus = isTest ? "COMPLETED" : "PENDING";
+        const isTest = authContext.isSandbox;
+        const now = new Date();
+        const initialStatus = isTest ? "COMPLETED" : "PENDING";
 
-      const orderBatch = await tx.orderBatch.create({
-        data: {
-          batchCode,
-          userId: authContext.userId,
-          network: batchNetwork,
-          totalRecipients: validEntries.length,
-          totalGb,
-          totalAmount: totalCost,
-          status: initialStatus,
-        },
-      });
-
-      const createdOrders: any[] = [];
-      for (const entry of validEntries) {
-        const order = await tx.order.create({
+        const orderBatch = await tx.orderBatch.create({
           data: {
+            batchCode,
             userId: authContext.userId,
-            batchId: orderBatch.id,
-            phoneNumber: entry.phoneNumber,
-            network: entry.network,
-            packageId: entry.packageId,
-            gbAmount: entry.gbAmount,
-            amount: entry.price,
+            network: batchNetwork,
+            totalRecipients: validEntries.length,
+            totalGb,
+            totalAmount: totalCost,
             status: initialStatus,
-            source: "API",
-            externalReference: finalRef,
-            providerReference: isTest ? "SANDBOX_SIMULATED" : null,
-            apiCredentialId: authContext.credentialId,
-            isSandbox: authContext.isSandbox,
-            completedAt: isTest ? now : null,
           },
         });
 
-        await tx.orderStatusHistory.create({
-          data: {
-            orderId: order.id,
-            status: initialStatus,
-            note: isTest ? "Sandbox batch test order simulated and completed immediately" : "Batch order accepted via API",
-            changedBy: authContext.credentialId ? `api_key:${authContext.credentialId}` : "api",
-          },
-        });
+        const createdOrders: any[] = [];
+        for (const entry of validEntries) {
+          const order = await tx.order.create({
+            data: {
+              userId: authContext.userId,
+              batchId: orderBatch.id,
+              phoneNumber: entry.phoneNumber,
+              network: entry.network,
+              packageId: entry.packageId,
+              gbAmount: entry.gbAmount,
+              amount: entry.price,
+              status: initialStatus,
+              source: "API",
+              externalReference: finalRef,
+              providerReference: isTest ? "SANDBOX_SIMULATED" : null,
+              apiCredentialId: authContext.credentialId,
+              isSandbox: authContext.isSandbox,
+              completedAt: isTest ? now : null,
+            },
+          });
 
-        createdOrders.push(order);
+          await tx.orderStatusHistory.create({
+            data: {
+              orderId: order.id,
+              status: initialStatus,
+              note: isTest ? "Sandbox batch test order simulated and completed immediately" : "Batch order accepted via API",
+              changedBy: authContext.credentialId ? `api_key:${authContext.credentialId}` : "api",
+            },
+          });
+
+          createdOrders.push(order);
+        }
+
+        if (!authContext.isSandbox) {
+          await tx.walletTransaction.create({
+            data: {
+              userId: authContext.userId,
+              type: "DEBIT",
+              amount: totalCost,
+              status: "APPROVED",
+              reference: `api_batch:${orderBatch.batchCode}`,
+              note: `API Batch Order ${orderBatch.batchCode} (${validEntries.length} recipients, ${totalGb}GB)`,
+            },
+          });
+        }
+
+        if (idemKey && createdOrders.length > 0) {
+          await tx.idempotencyKey.upsert({
+            where: { key: idemKey },
+            create: {
+              key: idemKey,
+              userId: authContext.userId,
+              orderId: createdOrders[0].id,
+              status: "COMPLETED",
+            },
+            update: {
+              orderId: createdOrders[0].id,
+              status: "COMPLETED",
+            },
+          });
+        }
+
+        return { orderBatch, createdOrders };
+      }, { maxWait: 15000, timeout: 30000 });
+      break;
+    } catch (createErr: any) {
+      const isBatchCodeCollision =
+        createErr?.code === "P2002" &&
+        JSON.stringify(createErr?.meta?.target ?? "").includes("batchCode");
+      if (isBatchCodeCollision && attempt < maxBatchAttempts) {
+        batchCode = await nextBatchCode();
+        finalRef = reference || batchCode;
+        continue;
       }
-
-      if (!authContext.isSandbox) {
-        await tx.walletTransaction.create({
-          data: {
-            userId: authContext.userId,
-            type: "DEBIT",
-            amount: totalCost,
-            status: "APPROVED",
-            reference: `api_batch:${orderBatch.batchCode}`,
-            note: `API Batch Order ${orderBatch.batchCode} (${validEntries.length} recipients, ${totalGb}GB)`,
-          },
-        });
+      if (idemKey) {
+        await prisma.idempotencyKey.deleteMany({
+          where: { key: idemKey, status: "PROCESSING" },
+        }).catch(() => undefined);
       }
-
-      if (idemKey && createdOrders.length > 0) {
-        await tx.idempotencyKey.upsert({
-          where: { key: idemKey },
-          create: {
-            key: idemKey,
-            userId: authContext.userId,
-            orderId: createdOrders[0].id,
-            status: "COMPLETED",
-          },
-          update: {
-            orderId: createdOrders[0].id,
-            status: "COMPLETED",
-          },
-        });
-      }
-
-      return { orderBatch, createdOrders };
-    }, { maxWait: 15000, timeout: 30000 });
-  } catch (createErr: any) {
-    if (idemKey) {
-      await prisma.idempotencyKey.deleteMany({
-        where: { key: idemKey, status: "PROCESSING" },
-      }).catch(() => undefined);
+      if (createErr instanceof ApiError) throw createErr;
+      console.error("Batch order creation error:", createErr);
+      throw new ApiError("SERVER_ERROR", "Failed to record batch order in database.", 500);
     }
-    if (createErr instanceof ApiError) throw createErr;
-    console.error("Batch order creation error:", createErr);
+  }
+  if (!result) {
     throw new ApiError("SERVER_ERROR", "Failed to record batch order in database.", 500);
   }
 
