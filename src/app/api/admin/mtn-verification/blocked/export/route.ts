@@ -11,6 +11,16 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get("status");
     const q = searchParams.get("q")?.trim();
     const idsParam = searchParams.get("ids")?.trim();
+    const userId = searchParams.get("userId");
+    const userIdsParam = searchParams.get("userIds");
+    const userIds = userIdsParam
+      ? userIdsParam
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean)
+      : userId
+      ? [userId.trim()].filter(Boolean)
+      : [];
 
     const where: Record<string, unknown> = {};
 
@@ -25,6 +35,12 @@ export async function GET(request: NextRequest) {
       }
       if (q) {
         where.normalizedNumber = { contains: q };
+      }
+      if (userIds.length > 0) {
+        where.OR = [
+          { lastUserId: { in: userIds } },
+          { AND: [{ lastUserId: null }, { firstUserId: { in: userIds } }] },
+        ];
       }
     }
 

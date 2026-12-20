@@ -15,6 +15,58 @@ export async function GET(request: NextRequest) {
     const pageSize = Math.min(100, Math.max(1, Number(searchParams.get("pageSize") ?? 20)));
     const q = searchParams.get("q")?.trim();
     const status = searchParams.get("status");
+    const userId = searchParams.get("userId");
+    const userIdsParam = searchParams.get("userIds");
+    const userIds = userIdsParam
+      ? userIdsParam
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean)
+      : userId
+      ? [userId.trim()].filter(Boolean)
+      : [];
+
+    // User list mode: return users who have unverified/blocked numbers (with counts)
+    if (searchParams.get("listUsers") === "true") {
+      const statusWhere = status && status !== "ALL" ? { status } : {};
+      const grouped = await prisma.blockedMtnNumber.groupBy({
+        by: ["lastUserId", "firstUserId"],
+        where: statusWhere,
+        _count: { id: true },
+      });
+
+      const countMap = new Map<string, number>();
+      for (const g of grouped) {
+        const effectiveUserId = g.lastUserId || g.firstUserId;
+        if (!effectiveUserId) continue;
+        countMap.set(effectiveUserId, (countMap.get(effectiveUserId) ?? 0) + g._count.id);
+      }
+
+      if (countMap.size === 0) {
+        return NextResponse.json({ data: [] });
+      }
+
+      const users = await prisma.user.findMany({
+        where: { id: { in: Array.from(countMap.keys()) } },
+        select: { id: true, name: true, email: true, phone: true },
+      });
+
+      const data = users
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          count: countMap.get(u.id) ?? 0,
+        }))
+        .sort(
+          (a, b) =>
+            b.count - a.count ||
+            (a.name || a.email || "").localeCompare(b.name || b.email || "")
+        );
+
+      return NextResponse.json({ data });
+    }
 
     const where: Record<string, unknown> = {};
     if (status && status !== "ALL") {
@@ -22,6 +74,12 @@ export async function GET(request: NextRequest) {
     }
     if (q) {
       where.normalizedNumber = { contains: q };
+    }
+    if (userIds.length > 0) {
+      where.OR = [
+        { lastUserId: { in: userIds } },
+        { AND: [{ lastUserId: null }, { firstUserId: { in: userIds } }] },
+      ];
     }
 
     const [items, total] = await Promise.all([

@@ -114,6 +114,9 @@ export default function AdminMtnVerificationPage() {
   const [blockPage, setBlockPage] = React.useState(1);
   const [blockSearch, setBlockSearch] = React.useState("");
   const [blockStatus, setBlockStatus] = React.useState("ALL");
+  const [blockUsers, setBlockUsers] = React.useState<VerificationUserOption[]>([]);
+  const [loadingBlockUsers, setLoadingBlockUsers] = React.useState(false);
+  const [selectedBlockUserIds, setSelectedBlockUserIds] = React.useState<Set<string>>(new Set());
   const [loadingBlocked, setLoadingBlocked] = React.useState(false);
   const [selectedBlockedIds, setSelectedBlockedIds] = React.useState<Set<string>>(new Set());
 
@@ -246,6 +249,24 @@ export default function AdminMtnVerificationPage() {
     }
   }, [batchPage, batchStatus, batchSearch]);
 
+  // Fetch Users who have unverified/blocked numbers (for multi-user filter dropdown)
+  const fetchBlockUsers = React.useCallback(async () => {
+    setLoadingBlockUsers(true);
+    try {
+      const params = new URLSearchParams({ listUsers: "true" });
+      if (blockStatus !== "ALL") params.set("status", blockStatus);
+      const res = await fetch(`/api/admin/mtn-verification/blocked?${params.toString()}`);
+      if (res.ok) {
+        const d = await res.json();
+        setBlockUsers(d.data ?? []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingBlockUsers(false);
+    }
+  }, [blockStatus]);
+
   // Fetch Blocked
   const fetchBlocked = React.useCallback(async () => {
     setLoadingBlocked(true);
@@ -256,6 +277,9 @@ export default function AdminMtnVerificationPage() {
       });
       if (blockStatus !== "ALL") params.set("status", blockStatus);
       if (blockSearch.trim()) params.set("q", blockSearch.trim());
+      if (selectedBlockUserIds.size > 0) {
+        params.set("userIds", Array.from(selectedBlockUserIds).join(","));
+      }
 
       const res = await fetch(`/api/admin/mtn-verification/blocked?${params.toString()}`);
       if (res.ok) {
@@ -268,7 +292,7 @@ export default function AdminMtnVerificationPage() {
     } finally {
       setLoadingBlocked(false);
     }
-  }, [blockPage, blockStatus, blockSearch]);
+  }, [blockPage, blockStatus, blockSearch, selectedBlockUserIds]);
 
   // Fetch Blocked Numbers (Blacklisted from purchasing across system)
   const fetchBlockedNumbers = React.useCallback(async () => {
@@ -310,8 +334,10 @@ export default function AdminMtnVerificationPage() {
   React.useEffect(() => {
     if (activeTab === "requests") {
       fetchRequestUsers();
+    } else if (activeTab === "blocked" || activeTab === "unverified") {
+      fetchBlockUsers();
     }
-  }, [activeTab, fetchRequestUsers]);
+  }, [activeTab, fetchRequestUsers, fetchBlockUsers]);
 
   const setTab = (tab: string) => {
     router.push(`/admin/mtn-verification?tab=${tab}`);
@@ -461,6 +487,7 @@ export default function AdminMtnVerificationPage() {
       toast(`Deleted ${selectedBlockedIds.size} blocked numbers`, "success");
       setSelectedBlockedIds(new Set());
       fetchBlocked();
+      fetchBlockUsers();
       fetchStats();
     } catch (err: any) {
       toast(err.message ?? "Error deleting", "error");
@@ -478,6 +505,7 @@ export default function AdminMtnVerificationPage() {
       if (!res.ok) throw new Error(d.error ?? "Action failed");
       toast("Action executed successfully", "success");
       fetchBlocked();
+      fetchBlockUsers();
       fetchStats();
     } catch (err: any) {
       toast(err.message ?? "Error", "error");
@@ -652,6 +680,9 @@ export default function AdminMtnVerificationPage() {
       } else {
         if (blockStatus !== "ALL") params.set("status", blockStatus);
         if (blockSearch.trim()) params.set("q", blockSearch.trim());
+        if (selectedBlockUserIds.size > 0) {
+          params.set("userIds", Array.from(selectedBlockUserIds).join(","));
+        }
       }
       const res = await fetch(`/api/admin/mtn-verification/blocked/export?${params.toString()}`);
       if (!res.ok) {
@@ -838,7 +869,10 @@ export default function AdminMtnVerificationPage() {
                 }
                 if (activeTab === "accepted") fetchAccepted();
                 if (activeTab === "batches") fetchBatches();
-                if (activeTab === "blocked" || activeTab === "unverified") fetchBlocked();
+                if (activeTab === "blocked" || activeTab === "unverified") {
+                  fetchBlocked();
+                  fetchBlockUsers();
+                }
                 if (activeTab === "blocked-numbers") fetchBlockedNumbers();
               }}
             >
@@ -1781,14 +1815,20 @@ export default function AdminMtnVerificationPage() {
                     type="text"
                     placeholder="Search number..."
                     value={blockSearch}
-                    onChange={(e) => setBlockSearch(e.target.value)}
+                    onChange={(e) => {
+                      setBlockSearch(e.target.value);
+                      setBlockPage(1);
+                    }}
                     className="h-8.5 w-56 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 shadow-sm focus:border-brand-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
 
                 <select
                   value={blockStatus}
-                  onChange={(e) => setBlockStatus(e.target.value)}
+                  onChange={(e) => {
+                    setBlockStatus(e.target.value);
+                    setBlockPage(1);
+                  }}
                   className="h-8.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
                 >
                   <option value="ALL">All Statuses</option>
@@ -1798,6 +1838,17 @@ export default function AdminMtnVerificationPage() {
                   <option value="ACCEPTED">Accepted (Whitelisted)</option>
                   <option value="REJECTED">Rejected</option>
                 </select>
+
+                <UserFilterDropdown
+                  users={blockUsers}
+                  selectedUserIds={selectedBlockUserIds}
+                  loading={loadingBlockUsers}
+                  onChange={(next) => {
+                    setSelectedBlockUserIds(next);
+                    setSelectedBlockedIds(new Set());
+                    setBlockPage(1);
+                  }}
+                />
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1828,9 +1879,16 @@ export default function AdminMtnVerificationPage() {
                   size="sm"
                   className="h-8.5 text-xs"
                   onClick={() => handleExportBlocked("csv")}
+                  title={
+                    selectedBlockedIds.size > 0
+                      ? `Export ${selectedBlockedIds.size} selected number(s)`
+                      : selectedBlockUserIds.size > 0
+                      ? `Export ${blockTotal} number(s) from ${selectedBlockUserIds.size} selected user(s)`
+                      : `Export all ${blockTotal} matching number(s)`
+                  }
                 >
                   <Download className="h-3.5 w-3.5 mr-1" />
-                  Export CSV{selectedBlockedIds.size > 0 ? ` (${selectedBlockedIds.size})` : ""}
+                  Export CSV{selectedBlockedIds.size > 0 ? ` (${selectedBlockedIds.size})` : selectedBlockUserIds.size > 0 ? ` (${blockTotal})` : ""}
                 </Button>
 
                 <Button
@@ -1838,9 +1896,16 @@ export default function AdminMtnVerificationPage() {
                   size="sm"
                   className="h-8.5 text-xs"
                   onClick={() => handleExportBlocked("txt")}
+                  title={
+                    selectedBlockedIds.size > 0
+                      ? `Export ${selectedBlockedIds.size} selected number(s)`
+                      : selectedBlockUserIds.size > 0
+                      ? `Export ${blockTotal} number(s) from ${selectedBlockUserIds.size} selected user(s)`
+                      : `Export all ${blockTotal} matching number(s)`
+                  }
                 >
                   <Download className="h-3.5 w-3.5 mr-1" />
-                  Export TXT{selectedBlockedIds.size > 0 ? ` (${selectedBlockedIds.size})` : ""}
+                  Export TXT{selectedBlockedIds.size > 0 ? ` (${selectedBlockedIds.size})` : selectedBlockUserIds.size > 0 ? ` (${blockTotal})` : ""}
                 </Button>
 
                 <Button
