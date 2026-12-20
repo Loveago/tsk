@@ -66,36 +66,47 @@ export async function GET(request: NextRequest) {
     }
 
     const where: Record<string, unknown> = {};
+    const idsParam = searchParams.get("ids")?.trim();
 
-    if (status && status !== "ALL") {
-      where.status = status;
-    }
-    if (batchId) {
-      where.batchId = batchId;
-    }
-    if (userIds.length === 1) {
-      where.userId = userIds[0];
-    } else if (userIds.length > 1) {
-      where.userId = { in: userIds };
-    } else if (userId) {
-      where.userId = userId;
-    }
-    if (q) {
-      where.OR = [
-        { normalizedNumber: { contains: q } },
-        { user: { name: { contains: q, mode: "insensitive" } } },
-        { user: { email: { contains: q, mode: "insensitive" } } },
-      ];
-    }
-    if (from || to) {
-      const dateFilter: Record<string, Date> = {};
-      if (from) dateFilter.gte = new Date(from);
-      if (to) {
-        const toDate = new Date(to);
-        toDate.setHours(23, 59, 59, 999);
-        dateFilter.lte = toDate;
+    if (idsParam) {
+      const ids = idsParam
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean);
+      if (ids.length > 0) {
+        where.id = { in: ids };
       }
-      where.createdAt = dateFilter;
+    } else {
+      if (status && status !== "ALL") {
+        where.status = status;
+      }
+      if (batchId) {
+        where.batchId = batchId;
+      }
+      if (userIds.length === 1) {
+        where.userId = userIds[0];
+      } else if (userIds.length > 1) {
+        where.userId = { in: userIds };
+      } else if (userId) {
+        where.userId = userId;
+      }
+      if (q) {
+        where.OR = [
+          { normalizedNumber: { contains: q } },
+          { user: { name: { contains: q, mode: "insensitive" } } },
+          { user: { email: { contains: q, mode: "insensitive" } } },
+        ];
+      }
+      if (from || to) {
+        const dateFilter: Record<string, Date> = {};
+        if (from) dateFilter.gte = new Date(from);
+        if (to) {
+          const toDate = new Date(to);
+          toDate.setHours(23, 59, 59, 999);
+          dateFilter.lte = toDate;
+        }
+        where.createdAt = dateFilter;
+      }
     }
 
     // Export mode: return all numbers as plain text (no pagination)

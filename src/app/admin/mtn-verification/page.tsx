@@ -535,10 +535,14 @@ export default function AdminMtnVerificationPage() {
     setExportingRequests(true);
     try {
       const params = new URLSearchParams({ export: "true" });
-      if (reqStatus !== "ALL") params.set("status", reqStatus);
-      if (reqSearch.trim()) params.set("q", reqSearch.trim());
-      if (selectedUserIds.size > 0) {
-        params.set("userIds", Array.from(selectedUserIds).join(","));
+      if (selectedReqIds.size > 0) {
+        params.set("ids", Array.from(selectedReqIds).join(","));
+      } else {
+        if (reqStatus !== "ALL") params.set("status", reqStatus);
+        if (reqSearch.trim()) params.set("q", reqSearch.trim());
+        if (selectedUserIds.size > 0) {
+          params.set("userIds", Array.from(selectedUserIds).join(","));
+        }
       }
 
       const res = await fetch(`/api/admin/mtn-verification/requests?${params.toString()}`);
@@ -1113,7 +1117,9 @@ export default function AdminMtnVerificationPage() {
                   disabled={exportingRequests || requests.length === 0}
                   className="h-8.5 text-xs"
                   title={
-                    selectedUserIds.size > 0
+                    selectedReqIds.size > 0
+                      ? `Export ${selectedReqIds.size} selected request(s)`
+                      : selectedUserIds.size > 0
                       ? `Export ${reqTotal} request(s) from ${selectedUserIds.size} selected user(s)`
                       : `Export all ${reqTotal} matching request(s)`
                   }
@@ -1121,6 +1127,8 @@ export default function AdminMtnVerificationPage() {
                   <Download className="h-3.5 w-3.5 mr-1" />
                   {exportingRequests
                     ? "Exporting..."
+                    : selectedReqIds.size > 0
+                    ? `Export TXT (${selectedReqIds.size})`
                     : selectedUserIds.size > 0
                     ? `Export TXT (${reqTotal})`
                     : "Export TXT"}
