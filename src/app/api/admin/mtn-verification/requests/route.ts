@@ -19,8 +19,51 @@ export async function GET(request: NextRequest) {
     const q = searchParams.get("q")?.trim();
     const batchId = searchParams.get("batchId");
     const userId = searchParams.get("userId");
+    const userIdsParam = searchParams.get("userIds");
+    const userIds = userIdsParam
+      ? userIdsParam
+          .split(",")
+          .map((id) => id.trim())
+          .filter(Boolean)
+      : [];
     const from = searchParams.get("from");
     const to = searchParams.get("to");
+
+    // User list mode: return users who have verification requests (with counts)
+    if (searchParams.get("listUsers") === "true") {
+      const statusWhere = status && status !== "ALL" ? { status } : {};
+      const grouped = await prisma.mtnVerificationRequest.groupBy({
+        by: ["userId"],
+        where: statusWhere,
+        _count: { id: true },
+      });
+
+      if (grouped.length === 0) {
+        return NextResponse.json({ data: [] });
+      }
+
+      const countMap = new Map(grouped.map((g) => [g.userId, g._count.id]));
+      const users = await prisma.user.findMany({
+        where: { id: { in: grouped.map((g) => g.userId) } },
+        select: { id: true, name: true, email: true, phone: true },
+      });
+
+      const data = users
+        .map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          phone: u.phone,
+          count: countMap.get(u.id) ?? 0,
+        }))
+        .sort(
+          (a, b) =>
+            b.count - a.count ||
+            (a.name || a.email || "").localeCompare(b.name || b.email || "")
+        );
+
+      return NextResponse.json({ data });
+    }
 
     const where: Record<string, unknown> = {};
 
@@ -30,7 +73,11 @@ export async function GET(request: NextRequest) {
     if (batchId) {
       where.batchId = batchId;
     }
-    if (userId) {
+    if (userIds.length === 1) {
+      where.userId = userIds[0];
+    } else if (userIds.length > 1) {
+      where.userId = { in: userIds };
+    } else if (userId) {
       where.userId = userId;
     }
     if (q) {

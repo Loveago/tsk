@@ -41,6 +41,10 @@ import { ClearBlockedModal } from "@/components/admin/mtn-verification/clear-blo
 import { AddBlockedNumberModal } from "@/components/admin/mtn-verification/add-blocked-number-modal";
 import { ClearBlockedNumbersModal } from "@/components/admin/mtn-verification/clear-blocked-numbers-modal";
 import { NumberDetailsModal } from "@/components/admin/mtn-verification/number-details-modal";
+import {
+  UserFilterDropdown,
+  type VerificationUserOption,
+} from "@/components/admin/mtn-verification/user-filter-dropdown";
 import { isMtnPhoneNumber, detectNetworkNameByPrefix } from "@/lib/phone-utils";
 
 export default function AdminMtnVerificationPage() {
@@ -81,6 +85,9 @@ export default function AdminMtnVerificationPage() {
   const [reqPage, setReqPage] = React.useState(1);
   const [reqSearch, setReqSearch] = React.useState("");
   const [reqStatus, setReqStatus] = React.useState("SUBMITTED");
+  const [reqUsers, setReqUsers] = React.useState<VerificationUserOption[]>([]);
+  const [loadingReqUsers, setLoadingReqUsers] = React.useState(false);
+  const [selectedUserIds, setSelectedUserIds] = React.useState<Set<string>>(new Set());
   const [selectedReqIds, setSelectedReqIds] = React.useState<Set<string>>(new Set());
   const [loadingRequests, setLoadingRequests] = React.useState(false);
 
@@ -146,6 +153,24 @@ export default function AdminMtnVerificationPage() {
     }
   }, []);
 
+  // Fetch Users who have verification requests (for multi-user filter dropdown)
+  const fetchRequestUsers = React.useCallback(async () => {
+    setLoadingReqUsers(true);
+    try {
+      const params = new URLSearchParams({ listUsers: "true" });
+      if (reqStatus !== "ALL") params.set("status", reqStatus);
+      const res = await fetch(`/api/admin/mtn-verification/requests?${params.toString()}`);
+      if (res.ok) {
+        const d = await res.json();
+        setReqUsers(d.data ?? []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingReqUsers(false);
+    }
+  }, [reqStatus]);
+
   // Fetch Requests
   const fetchRequests = React.useCallback(async () => {
     setLoadingRequests(true);
@@ -156,6 +181,9 @@ export default function AdminMtnVerificationPage() {
       });
       if (reqStatus !== "ALL") params.set("status", reqStatus);
       if (reqSearch.trim()) params.set("q", reqSearch.trim());
+      if (selectedUserIds.size > 0) {
+        params.set("userIds", Array.from(selectedUserIds).join(","));
+      }
 
       const res = await fetch(`/api/admin/mtn-verification/requests?${params.toString()}`);
       if (res.ok) {
@@ -168,7 +196,7 @@ export default function AdminMtnVerificationPage() {
     } finally {
       setLoadingRequests(false);
     }
-  }, [reqPage, reqStatus, reqSearch]);
+  }, [reqPage, reqStatus, reqSearch, selectedUserIds]);
 
   // Fetch Accepted
   const fetchAccepted = React.useCallback(async () => {
@@ -270,12 +298,20 @@ export default function AdminMtnVerificationPage() {
   }, [fetchStats]);
 
   React.useEffect(() => {
-    if (activeTab === "requests") fetchRequests();
+    if (activeTab === "requests") {
+      fetchRequests();
+    }
     else if (activeTab === "accepted") fetchAccepted();
     else if (activeTab === "batches") fetchBatches();
     else if (activeTab === "blocked" || activeTab === "unverified") fetchBlocked();
     else if (activeTab === "blocked-numbers") fetchBlockedNumbers();
   }, [activeTab, fetchRequests, fetchAccepted, fetchBatches, fetchBlocked, fetchBlockedNumbers]);
+
+  React.useEffect(() => {
+    if (activeTab === "requests") {
+      fetchRequestUsers();
+    }
+  }, [activeTab, fetchRequestUsers]);
 
   const setTab = (tab: string) => {
     router.push(`/admin/mtn-verification?tab=${tab}`);
@@ -328,6 +364,7 @@ export default function AdminMtnVerificationPage() {
       if (!res.ok) throw new Error(d.error ?? "Action failed");
       toast(`Request marked as ${action}!`, "success");
       fetchRequests();
+      fetchRequestUsers();
       fetchStats();
     } catch (err: any) {
       toast(err.message ?? "Error", "error");
@@ -350,6 +387,7 @@ export default function AdminMtnVerificationPage() {
       toast(`${d.count} request${d.count > 1 ? "s" : ""} marked as ${action}!`, "success");
       setSelectedReqIds(new Set());
       fetchRequests();
+      fetchRequestUsers();
       fetchStats();
     } catch (err: any) {
       toast(err.message ?? "Error", "error");
@@ -403,6 +441,7 @@ export default function AdminMtnVerificationPage() {
       toast(`Deleted ${selectedReqIds.size} verification requests`, "success");
       setSelectedReqIds(new Set());
       fetchRequests();
+      fetchRequestUsers();
       fetchStats();
     } catch (err: any) {
       toast(err.message ?? "Error deleting", "error");
@@ -470,6 +509,9 @@ export default function AdminMtnVerificationPage() {
       const params = new URLSearchParams({ export: "true" });
       if (reqStatus !== "ALL") params.set("status", reqStatus);
       if (reqSearch.trim()) params.set("q", reqSearch.trim());
+      if (selectedUserIds.size > 0) {
+        params.set("userIds", Array.from(selectedUserIds).join(","));
+      }
 
       const res = await fetch(`/api/admin/mtn-verification/requests?${params.toString()}`);
       if (!res.ok) throw new Error("Export failed");
@@ -500,6 +542,7 @@ export default function AdminMtnVerificationPage() {
 
       // Refresh list and stats so requests show updated PROCESSING status
       fetchRequests();
+      fetchRequestUsers();
       fetchStats();
     } catch (err: any) {
       toast(err.message ?? "Export failed", "error");
@@ -789,7 +832,10 @@ export default function AdminMtnVerificationPage() {
               size="sm"
               onClick={() => {
                 fetchStats();
-                if (activeTab === "requests") fetchRequests();
+                if (activeTab === "requests") {
+                  fetchRequests();
+                  fetchRequestUsers();
+                }
                 if (activeTab === "accepted") fetchAccepted();
                 if (activeTab === "batches") fetchBatches();
                 if (activeTab === "blocked" || activeTab === "unverified") fetchBlocked();
@@ -990,14 +1036,20 @@ export default function AdminMtnVerificationPage() {
                     type="text"
                     placeholder="Search number, user..."
                     value={reqSearch}
-                    onChange={(e) => setReqSearch(e.target.value)}
+                    onChange={(e) => {
+                      setReqSearch(e.target.value);
+                      setReqPage(1);
+                    }}
                     className="h-8.5 w-56 rounded-xl border border-slate-200 bg-white pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 shadow-sm focus:border-brand-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500"
                   />
                 </div>
 
                 <select
                   value={reqStatus}
-                  onChange={(e) => setReqStatus(e.target.value)}
+                  onChange={(e) => {
+                    setReqStatus(e.target.value);
+                    setReqPage(1);
+                  }}
                   className="h-8.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100"
                 >
                   <option value="ALL">All Statuses</option>
@@ -1006,6 +1058,17 @@ export default function AdminMtnVerificationPage() {
                   <option value="VERIFIED">Verified</option>
                   <option value="REJECTED">Rejected</option>
                 </select>
+
+                <UserFilterDropdown
+                  users={reqUsers}
+                  selectedUserIds={selectedUserIds}
+                  loading={loadingReqUsers}
+                  onChange={(next) => {
+                    setSelectedUserIds(next);
+                    setSelectedReqIds(new Set());
+                    setReqPage(1);
+                  }}
+                />
               </div>
 
               <div className="flex items-center gap-2">
@@ -1015,9 +1078,18 @@ export default function AdminMtnVerificationPage() {
                   onClick={handleExportRequestsTxt}
                   disabled={exportingRequests || requests.length === 0}
                   className="h-8.5 text-xs"
+                  title={
+                    selectedUserIds.size > 0
+                      ? `Export ${reqTotal} request(s) from ${selectedUserIds.size} selected user(s)`
+                      : `Export all ${reqTotal} matching request(s)`
+                  }
                 >
                   <Download className="h-3.5 w-3.5 mr-1" />
-                  {exportingRequests ? "Exporting..." : "Export TXT"}
+                  {exportingRequests
+                    ? "Exporting..."
+                    : selectedUserIds.size > 0
+                    ? `Export TXT (${reqTotal})`
+                    : "Export TXT"}
                 </Button>
                 {selectedReqIds.size > 0 && (
                   <>
