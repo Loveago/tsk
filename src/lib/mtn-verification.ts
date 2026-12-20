@@ -971,9 +971,22 @@ export async function createVerificationBatch({
     throw new Error("Select at least one number to create a batch");
   }
 
-  const requests = await prisma.mtnVerificationRequest.findMany({
-    where: { id: { in: requestIds } },
-  });
+  // PostgreSQL limits prepared statement bind variables to 32,767.
+  // Keep chunks well below that limit for `IN (...)` and multi-row `createMany`.
+  const IN_CHUNK_SIZE = 5000;
+  const CREATE_CHUNK_SIZE = 2000;
+
+  const uniqueRequestIds = Array.from(new Set(requestIds));
+  const requests: Array<{ id: string; normalizedNumber: string }> = [];
+
+  for (let i = 0; i < uniqueRequestIds.length; i += IN_CHUNK_SIZE) {
+    const chunk = uniqueRequestIds.slice(i, i + IN_CHUNK_SIZE);
+    const rows = await prisma.mtnVerificationRequest.findMany({
+      where: { id: { in: chunk } },
+      select: { id: true, normalizedNumber: true },
+    });
+    requests.push(...rows);
+  }
 
   if (!requests.length) {
     throw new Error("No matching verification requests found");
@@ -990,33 +1003,44 @@ export async function createVerificationBatch({
     },
   });
 
-  // Create batch number items
-  await prisma.mtnVerificationBatchNumber.createMany({
-    data: requests.map((r) => ({
-      batchId: batch.id,
-      verificationRequestId: r.id,
-      number: r.normalizedNumber,
-      normalizedNumber: r.normalizedNumber,
-      status: "READY",
-    })),
-  });
+  // Create batch number items in chunks
+  for (let i = 0; i < requests.length; i += CREATE_CHUNK_SIZE) {
+    const chunk = requests.slice(i, i + CREATE_CHUNK_SIZE);
+    await prisma.mtnVerificationBatchNumber.createMany({
+      data: chunk.map((r) => ({
+        batchId: batch.id,
+        verificationRequestId: r.id,
+        number: r.normalizedNumber,
+        normalizedNumber: r.normalizedNumber,
+        status: "READY",
+      })),
+    });
+  }
 
-  // Link requests to batch and update status to PROCESSING
-  await prisma.mtnVerificationRequest.updateMany({
-    where: { id: { in: requestIds } },
-    data: {
-      batchId: batch.id,
-      status: "PROCESSING",
-      processedAt: new Date(),
-    },
-  });
+  // Link requests to batch and update status to PROCESSING in chunks
+  const processedAt = new Date();
+  const matchedIds = requests.map((r) => r.id);
+  for (let i = 0; i < matchedIds.length; i += IN_CHUNK_SIZE) {
+    const chunk = matchedIds.slice(i, i + IN_CHUNK_SIZE);
+    await prisma.mtnVerificationRequest.updateMany({
+      where: { id: { in: chunk } },
+      data: {
+        batchId: batch.id,
+        status: "PROCESSING",
+        processedAt,
+      },
+    });
+  }
 
-  // Update corresponding blocked numbers to PROCESSING
-  const numbers = requests.map((r) => r.normalizedNumber);
-  await prisma.blockedMtnNumber.updateMany({
-    where: { normalizedNumber: { in: numbers } },
-    data: { status: "PROCESSING" },
-  });
+  // Update corresponding blocked numbers to PROCESSING in chunks
+  const uniqueNumbers = Array.from(new Set(requests.map((r) => r.normalizedNumber)));
+  for (let i = 0; i < uniqueNumbers.length; i += IN_CHUNK_SIZE) {
+    const chunk = uniqueNumbers.slice(i, i + IN_CHUNK_SIZE);
+    await prisma.blockedMtnNumber.updateMany({
+      where: { normalizedNumber: { in: chunk } },
+      data: { status: "PROCESSING" },
+    });
+  }
 
   await recordAudit({
     actorLabel,
