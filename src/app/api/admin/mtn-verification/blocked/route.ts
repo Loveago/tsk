@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get("status");
     const userId = searchParams.get("userId");
     const userIdsParam = searchParams.get("userIds");
-    const userIds = userIdsParam
+    const filterUserIds = userIdsParam
       ? userIdsParam
           .split(",")
           .map((id) => id.trim())
@@ -75,10 +75,10 @@ export async function GET(request: NextRequest) {
     if (q) {
       where.normalizedNumber = { contains: q };
     }
-    if (userIds.length > 0) {
+    if (filterUserIds.length > 0) {
       where.OR = [
-        { lastUserId: { in: userIds } },
-        { AND: [{ lastUserId: null }, { firstUserId: { in: userIds } }] },
+        { lastUserId: { in: filterUserIds } },
+        { AND: [{ lastUserId: null }, { firstUserId: { in: filterUserIds } }] },
       ];
     }
 
