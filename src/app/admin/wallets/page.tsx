@@ -38,6 +38,8 @@ import {
   Sparkles,
   Copy,
   Check,
+  Smartphone,
+  Banknote,
 } from "lucide-react";
 
 interface UserProfile {
@@ -68,11 +70,18 @@ interface WalletStats {
   storefrontOrderSpend?: number;
   successOrdersCount: number;
   failedOrdersCount: number;
+  sendClaimApprovedTotal?: number;
+  sendClaimApprovedCount?: number;
+  sendClaimTotalCount?: number;
+  cashoutSettledTotal?: number;
+  cashoutSettledCount?: number;
+  cashoutTotalCount?: number;
 }
 
 interface WalletTxItem {
   id: string;
   type: string;
+  source?: "SEND_CLAIM" | "CASHOUT" | "PAYSTACK" | "ORDER" | null;
   amount: number;
   status: string;
   reference: string | null;
@@ -85,6 +94,34 @@ interface WalletTxItem {
   orderId?: number | null;
   orderNetwork?: string | null;
   orderGbAmount?: number | null;
+}
+
+interface SendClaimItem {
+  id: string;
+  transactionReference: string;
+  claimedAmount: number;
+  network: string;
+  senderPhone: string | null;
+  status: string;
+  rejectionReason: string | null;
+  walletTransactionId: string | null;
+  createdAt: string;
+  processedAt: string | null;
+}
+
+interface CashoutItem {
+  id: number;
+  phone: string;
+  amount: number;
+  status: string;
+  reportText: string | null;
+  transactionReference: string | null;
+  smsSender: string | null;
+  walletTransactionId: string | null;
+  pulledAt: string | null;
+  reportedAt: string | null;
+  settledAt: string | null;
+  createdAt: string;
 }
 
 interface PeriodStats {
@@ -165,7 +202,17 @@ export default function AdminWalletsPage() {
   const [orderPage, setOrderPage] = React.useState(1);
   const [orderPages, setOrderPages] = React.useState(1);
 
-  const [activeTab, setActiveTab] = React.useState<"transactions" | "orders">("transactions");
+  const [sendClaims, setSendClaims] = React.useState<SendClaimItem[]>([]);
+  const [claimTotal, setClaimTotal] = React.useState(0);
+  const [claimPage, setClaimPage] = React.useState(1);
+  const [claimPages, setClaimPages] = React.useState(1);
+
+  const [cashouts, setCashouts] = React.useState<CashoutItem[]>([]);
+  const [cashoutTotal, setCashoutTotal] = React.useState(0);
+  const [cashoutPage, setCashoutPage] = React.useState(1);
+  const [cashoutPages, setCashoutPages] = React.useState(1);
+
+  const [activeTab, setActiveTab] = React.useState<"transactions" | "orders" | "claims" | "cashouts">("transactions");
   const [singleLoading, setSingleLoading] = React.useState(false);
 
   // Directory Overview State
@@ -216,6 +263,8 @@ export default function AdminWalletsPage() {
         userId: activeUserId,
         txPage: String(txPage),
         orderPage: String(orderPage),
+        claimPage: String(claimPage),
+        cashoutPage: String(cashoutPage),
         txPeriod,
       });
       if (txType) params.set("txType", txType);
@@ -240,12 +289,20 @@ export default function AdminWalletsPage() {
       setOrders(json.orders?.items ?? []);
       setOrderTotal(json.orders?.total ?? 0);
       setOrderPages(json.orders?.pages ?? 1);
+
+      setSendClaims(json.sendClaims?.items ?? []);
+      setClaimTotal(json.sendClaims?.total ?? 0);
+      setClaimPages(json.sendClaims?.pages ?? 1);
+
+      setCashouts(json.cashouts?.items ?? []);
+      setCashoutTotal(json.cashouts?.total ?? 0);
+      setCashoutPages(json.cashouts?.pages ?? 1);
     } catch (err: any) {
       toast(err.message || "Failed to load user wallet data", "error");
     } finally {
       setSingleLoading(false);
     }
-  }, [activeUserId, txPage, orderPage, txType, txStatus, txPeriod, txStartDate, txEndDate, txQuery, toast]);
+  }, [activeUserId, txPage, orderPage, claimPage, cashoutPage, txType, txStatus, txPeriod, txStartDate, txEndDate, txQuery, toast]);
 
   // Load overview / directory when no user is selected
   const loadOverview = React.useCallback(async () => {
@@ -289,6 +346,8 @@ export default function AdminWalletsPage() {
     setSearchQuery("");
     setTxPage(1);
     setOrderPage(1);
+    setClaimPage(1);
+    setCashoutPage(1);
     router.push(`/admin/wallets?userId=${userId}`);
   };
 
@@ -760,7 +819,7 @@ export default function AdminWalletsPage() {
             {/* Tabs for Wallet Transactions vs Orders */}
             <div className="rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 shadow-xs space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setActiveTab("transactions")}
@@ -772,6 +831,30 @@ export default function AdminWalletsPage() {
                   >
                     <CreditCard className="h-4 w-4" />
                     Wallet Ledger ({txTotal})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("claims")}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                      activeTab === "claims"
+                        ? "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Smartphone className="h-4 w-4" />
+                    Send &amp; Claim ({claimTotal})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("cashouts")}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm font-semibold transition cursor-pointer ${
+                      activeTab === "cashouts"
+                        ? "bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    <Banknote className="h-4 w-4" />
+                    MoMo Cash-Out ({cashoutTotal})
                   </button>
                   <button
                     type="button"
@@ -795,10 +878,13 @@ export default function AdminWalletsPage() {
                         setTxType(e.target.value);
                         setTxPage(1);
                       }}
-                      className="h-8 text-xs w-32"
+                      className="h-8 text-xs w-36"
                     >
                       <option value="">All Types</option>
-                      <option value="TOPUP">Top-ups</option>
+                      <option value="TOPUP">All Top-ups</option>
+                      <option value="PAYSTACK">Paystack Top-ups</option>
+                      <option value="SEND_CLAIM">Send &amp; Claim</option>
+                      <option value="CASHOUT">MoMo Cash-Out</option>
                       <option value="DEBIT">Debits</option>
                       <option value="REFUND">Refunds</option>
                       <option value="ADJUSTMENT">Adjustments</option>
@@ -1011,6 +1097,21 @@ export default function AdminWalletsPage() {
                                         {tx.type}
                                       </span>
                                     )}
+                                    {tx.source === "SEND_CLAIM" && (
+                                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold uppercase text-indigo-800 dark:bg-indigo-500/20 dark:text-indigo-300">
+                                        Send &amp; Claim
+                                      </span>
+                                    )}
+                                    {tx.source === "CASHOUT" && (
+                                      <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold uppercase text-teal-800 dark:bg-teal-500/20 dark:text-teal-300">
+                                        MoMo Cash-Out
+                                      </span>
+                                    )}
+                                    {tx.source === "PAYSTACK" && (
+                                      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold uppercase text-sky-800 dark:bg-sky-500/20 dark:text-sky-300">
+                                        Paystack
+                                      </span>
+                                    )}
                                     {isMtn && (
                                       <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-900 dark:bg-amber-400/20 dark:text-amber-300">
                                         MTN
@@ -1146,7 +1247,250 @@ export default function AdminWalletsPage() {
                 </div>
               )}
 
-              {/* TAB 2: USER ORDERS ACTIVITY */}
+              {/* TAB 2: SEND & CLAIM HISTORY */}
+              {activeTab === "claims" && (
+                <div>
+                  {stats && (stats.sendClaimTotalCount ?? 0) > 0 && (
+                    <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                      <span>
+                        Approved total:{" "}
+                        <strong className="text-emerald-600 dark:text-emerald-400">
+                          {formatGHS(stats.sendClaimApprovedTotal ?? 0)}
+                        </strong>{" "}
+                        ({stats.sendClaimApprovedCount ?? 0} approved of {stats.sendClaimTotalCount ?? 0})
+                      </span>
+                    </div>
+                  )}
+                  {sendClaims.length === 0 ? (
+                    <div className="py-12">
+                      <EmptyState
+                        icon={Smartphone}
+                        title="No Send & Claim History"
+                        description="This user has not submitted any Send & Claim top-up claims yet."
+                      />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-100 text-xs text-slate-400 dark:border-slate-800">
+                          <tr>
+                            <th className="py-2.5 font-medium">Reference</th>
+                            <th className="py-2.5 font-medium">Network</th>
+                            <th className="py-2.5 font-medium">Sender Phone</th>
+                            <th className="py-2.5 font-medium">Amount</th>
+                            <th className="py-2.5 font-medium">Status</th>
+                            <th className="py-2.5 font-medium">Reason / Note</th>
+                            <th className="py-2.5 font-medium">Submitted</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {sendClaims.map((c) => (
+                            <tr key={c.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                              <td className="py-3 pr-3 font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(c.transactionReference);
+                                    toast(`Copied ${c.transactionReference}`, "success");
+                                  }}
+                                  className="inline-flex items-center gap-1.5 hover:text-brand-600 cursor-pointer"
+                                  title="Click to copy reference"
+                                >
+                                  <span>{c.transactionReference}</span>
+                                  <Copy className="h-3 w-3 text-slate-400" />
+                                </button>
+                              </td>
+                              <td className="py-3 pr-3">
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    c.network === "MTN"
+                                      ? "bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-300"
+                                      : c.network === "TELECEL"
+                                      ? "bg-red-100 text-red-900 dark:bg-red-400/20 dark:text-red-300"
+                                      : "bg-blue-100 text-blue-900 dark:bg-blue-400/20 dark:text-blue-300"
+                                  }`}
+                                >
+                                  {c.network}
+                                </span>
+                              </td>
+                              <td className="py-3 pr-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                                {c.senderPhone || "—"}
+                              </td>
+                              <td className="py-3 pr-3 font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                {formatGHS(c.claimedAmount)}
+                              </td>
+                              <td className="py-3 pr-3">
+                                <StatusBadge status={c.status} />
+                              </td>
+                              <td className="py-3 pr-3 text-xs text-slate-500 max-w-xs">
+                                {c.rejectionReason || (c.status === "APPROVED" ? "Credited to wallet" : "—")}
+                              </td>
+                              <td className="py-3 text-xs text-slate-500 whitespace-nowrap">
+                                {formatDateTime(c.createdAt)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {claimPages > 1 && (
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
+                      <span>
+                        Page {claimPage} of {claimPages} ({claimTotal} total claims)
+                      </span>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={claimPage <= 1}
+                          onClick={() => setClaimPage((p) => p - 1)}
+                          className="h-7 text-xs"
+                        >
+                          Previous
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={claimPage >= claimPages}
+                          onClick={() => setClaimPage((p) => p + 1)}
+                          className="h-7 text-xs"
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: MOMO CASH-OUT HISTORY */}
+              {activeTab === "cashouts" && (
+                <div>
+                  {stats && (stats.cashoutTotalCount ?? 0) > 0 && (
+                    <div className="mb-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                      <span>
+                        Settled total:{" "}
+                        <strong className="text-emerald-600 dark:text-emerald-400">
+                          {formatGHS(stats.cashoutSettledTotal ?? 0)}
+                        </strong>{" "}
+                        ({stats.cashoutSettledCount ?? 0} settled of {stats.cashoutTotalCount ?? 0})
+                      </span>
+                    </div>
+                  )}
+                  {cashouts.length === 0 ? (
+                    <div className="py-12">
+                      <EmptyState
+                        icon={Banknote}
+                        title="No MoMo Cash-Out History"
+                        description="This user has not made any MoMo Cash-Out deposit requests yet."
+                      />
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-100 text-xs text-slate-400 dark:border-slate-800">
+                          <tr>
+                            <th className="py-2.5 font-medium">ID</th>
+                            <th className="py-2.5 font-medium">MoMo Phone</th>
+                            <th className="py-2.5 font-medium">Amount</th>
+                            <th className="py-2.5 font-medium">Status</th>
+                            <th className="py-2.5 font-medium">Tx Reference</th>
+                            <th className="py-2.5 font-medium">Details</th>
+                            <th className="py-2.5 font-medium">Created</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {cashouts.map((co) => (
+                            <tr key={co.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
+                              <td className="py-3 pr-3 font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                #{co.id}
+                              </td>
+                              <td className="py-3 pr-3 font-mono text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(co.phone);
+                                    toast(`Copied ${co.phone}`, "success");
+                                  }}
+                                  className="inline-flex items-center gap-1.5 hover:text-brand-600 cursor-pointer"
+                                  title="Click to copy phone"
+                                >
+                                  <span>{co.phone}</span>
+                                  <Copy className="h-3 w-3 text-slate-400" />
+                                </button>
+                              </td>
+                              <td className="py-3 pr-3 font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                {formatGHS(co.amount)}
+                              </td>
+                              <td className="py-3 pr-3">
+                                <StatusBadge status={co.status} />
+                              </td>
+                              <td className="py-3 pr-3 font-mono text-xs text-slate-600 dark:text-slate-300">
+                                {co.transactionReference ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(co.transactionReference!);
+                                      toast(`Copied ${co.transactionReference}`, "success");
+                                    }}
+                                    className="inline-flex items-center gap-1.5 hover:text-brand-600 cursor-pointer"
+                                    title="Click to copy transaction reference"
+                                  >
+                                    <span>{co.transactionReference}</span>
+                                    <Copy className="h-3 w-3 text-slate-400" />
+                                  </button>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                              <td className="py-3 pr-3 text-xs text-slate-500 max-w-xs">
+                                {co.settledAt
+                                  ? `Settled ${formatDateTime(co.settledAt)}`
+                                  : co.reportText || (co.pulledAt ? `Pulled ${formatDateTime(co.pulledAt)}` : "—")}
+                              </td>
+                              <td className="py-3 text-xs text-slate-500 whitespace-nowrap">
+                                {formatDateTime(co.createdAt)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {cashoutPages > 1 && (
+                    <div className="flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500 dark:border-slate-800">
+                      <span>
+                        Page {cashoutPage} of {cashoutPages} ({cashoutTotal} total cash-out requests)
+                      </span>
+                      <div className="flex gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={cashoutPage <= 1}
+                          onClick={() => setCashoutPage((p) => p - 1)}
+                          className="h-7 text-xs"
+                        >
+                          Previous
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={cashoutPage >= cashoutPages}
+                          onClick={() => setCashoutPage((p) => p + 1)}
+                          className="h-7 text-xs"
+                        >
+                          Next
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 4: USER ORDERS ACTIVITY */}
               {activeTab === "orders" && (
                 <div>
                   {orders.length === 0 ? (

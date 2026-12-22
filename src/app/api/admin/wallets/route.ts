@@ -281,9 +281,42 @@ export async function GET(request: NextRequest) {
         }
       }
 
+      // Helper to classify transaction source/channel
+      const classifyTxSource = (tx: {
+        type: string;
+        reference?: string | null;
+        note?: string | null;
+        sendClaim?: { id: string } | null;
+      }): "SEND_CLAIM" | "CASHOUT" | "PAYSTACK" | "ORDER" | null => {
+        const ref = tx.reference || "";
+        const note = (tx.note || "").toLowerCase();
+        if (tx.sendClaim || ref.startsWith("MOMO-CLAIM-") || note.includes("send & claim")) {
+          return "SEND_CLAIM";
+        }
+        if (ref.startsWith("CASHOUT-") || note.includes("cash-out momo")) {
+          return "CASHOUT";
+        }
+        if (ref.startsWith("PSK-") || note.includes("paystack")) {
+          return "PAYSTACK";
+        }
+        if (
+          tx.type === "DEBIT" &&
+          (ref.startsWith("order:") || ref.startsWith("api_order:") || note.includes("order #") || note.includes("api order"))
+        ) {
+          return "ORDER";
+        }
+        return null;
+      };
+
       // Filter by type, status, and search query
       const filteredTxs = [...periodTxs].reverse().filter((tx) => {
-        if (txType && tx.type !== txType) return false;
+        if (txType) {
+          if (txType === "SEND_CLAIM" || txType === "CASHOUT" || txType === "PAYSTACK") {
+            if (classifyTxSource(tx) !== txType) return false;
+          } else if (tx.type !== txType) {
+            return false;
+          }
+        }
         if (txStatus && tx.status !== txStatus) return false;
         if (txQuery) {
           const matchNote = tx.note?.toLowerCase().includes(txQuery);
@@ -331,6 +364,7 @@ export async function GET(request: NextRequest) {
 
         return {
           ...tx,
+          source: classifyTxSource(tx),
           orderId: orderId ?? null,
           recipientPhone: recipientPhone ?? null,
           orderNetwork: order?.network ?? null,
@@ -338,11 +372,24 @@ export async function GET(request: NextRequest) {
         };
       });
 
-      // Pagination for orders activity
+      // Pagination for orders activity, send & claim history, and momo cash-out history
       const orderPage = Math.max(1, Number(searchParams.get("orderPage") ?? 1));
       const orderPageSize = Math.min(50, Math.max(1, Number(searchParams.get("orderPageSize") ?? 10)));
+      const claimPage = Math.max(1, Number(searchParams.get("claimPage") ?? 1));
+      const claimPageSize = Math.min(50, Math.max(1, Number(searchParams.get("claimPageSize") ?? 15)));
+      const cashoutPage = Math.max(1, Number(searchParams.get("cashoutPage") ?? 1));
+      const cashoutPageSize = Math.min(50, Math.max(1, Number(searchParams.get("cashoutPageSize") ?? 15)));
 
-      const [orders, orderTotal] = await Promise.all([
+      const [
+        orders,
+        orderTotal,
+        sendClaims,
+        sendClaimsTotal,
+        sendClaimsApprovedAgg,
+        cashouts,
+        cashoutsTotal,
+        cashoutsSettledAgg,
+      ] = await Promise.all([
         prisma.order.findMany({
           where: { userId },
           orderBy: { createdAt: "desc" },
@@ -362,6 +409,56 @@ export async function GET(request: NextRequest) {
           },
         }),
         prisma.order.count({ where: { userId } }),
+        prisma.sendClaim.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          skip: (claimPage - 1) * claimPageSize,
+          take: claimPageSize,
+          select: {
+            id: true,
+            transactionReference: true,
+            claimedAmount: true,
+            network: true,
+            senderPhone: true,
+            status: true,
+            rejectionReason: true,
+            walletTransactionId: true,
+            createdAt: true,
+            processedAt: true,
+          },
+        }),
+        prisma.sendClaim.count({ where: { userId } }),
+        prisma.sendClaim.aggregate({
+          where: { userId, status: "APPROVED" },
+          _sum: { claimedAmount: true },
+          _count: { _all: true },
+        }),
+        prisma.cashoutRequest.findMany({
+          where: { userId },
+          orderBy: { createdAt: "desc" },
+          skip: (cashoutPage - 1) * cashoutPageSize,
+          take: cashoutPageSize,
+          select: {
+            id: true,
+            phone: true,
+            amount: true,
+            status: true,
+            reportText: true,
+            transactionReference: true,
+            smsSender: true,
+            walletTransactionId: true,
+            pulledAt: true,
+            reportedAt: true,
+            settledAt: true,
+            createdAt: true,
+          },
+        }),
+        prisma.cashoutRequest.count({ where: { userId } }),
+        prisma.cashoutRequest.aggregate({
+          where: { userId, status: "SETTLED" },
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
       ]);
 
       return NextResponse.json({
@@ -379,6 +476,12 @@ export async function GET(request: NextRequest) {
           storefrontOrderSpend: storefrontOrdersAgg._sum.amount ?? 0,
           successOrdersCount,
           failedOrdersCount,
+          sendClaimApprovedTotal: sendClaimsApprovedAgg._sum.claimedAmount ?? 0,
+          sendClaimApprovedCount: sendClaimsApprovedAgg._count._all,
+          sendClaimTotalCount: sendClaimsTotal,
+          cashoutSettledTotal: cashoutsSettledAgg._sum.amount ?? 0,
+          cashoutSettledCount: cashoutsSettledAgg._count._all,
+          cashoutTotalCount: cashoutsTotal,
         },
         periodStats: {
           period: txPeriod,
@@ -402,6 +505,20 @@ export async function GET(request: NextRequest) {
           page: orderPage,
           pageSize: orderPageSize,
           pages: Math.ceil(orderTotal / orderPageSize),
+        },
+        sendClaims: {
+          items: sendClaims,
+          total: sendClaimsTotal,
+          page: claimPage,
+          pageSize: claimPageSize,
+          pages: Math.ceil(sendClaimsTotal / claimPageSize),
+        },
+        cashouts: {
+          items: cashouts,
+          total: cashoutsTotal,
+          page: cashoutPage,
+          pageSize: cashoutPageSize,
+          pages: Math.ceil(cashoutsTotal / cashoutPageSize),
         },
       });
     }
