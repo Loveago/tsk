@@ -95,6 +95,13 @@ export async function GET(request: NextRequest) {
       const orClauses: Array<Record<string, unknown>> = [
         { email: { contains: trimmed, mode: "insensitive" } },
         { name: { contains: trimmed, mode: "insensitive" } },
+        { affiliateCode: { contains: trimmed, mode: "insensitive" } },
+        { parentAgent: { affiliateCode: { contains: trimmed, mode: "insensitive" } } },
+        {
+          signupCodeUsage: {
+            signupCode: { code: { contains: trimmed, mode: "insensitive" } },
+          },
+        },
         ...Array.from(phoneVariants).map((pv) => ({
           phone: { contains: pv, mode: "insensitive" },
         })),

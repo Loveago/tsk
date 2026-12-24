@@ -49,12 +49,12 @@ export async function GET(request: NextRequest) {
       const parsedId = parseOrderCode(trimmed);
       const idMatch = trimmed.match(/^(?:ORD-|API-)?0*(\d+)$/i);
       const orConditions: any[] = [
-        { phoneNumber: { contains: trimmed } },
-        { externalReference: { contains: trimmed } },
-        { providerReference: { contains: trimmed } },
-        { failureReason: { contains: trimmed } },
-        { user: { is: { email: { contains: trimmed } } } },
-        { user: { is: { name: { contains: trimmed } } } },
+        { phoneNumber: { contains: trimmed, mode: "insensitive" } },
+        { externalReference: { contains: trimmed, mode: "insensitive" } },
+        { providerReference: { contains: trimmed, mode: "insensitive" } },
+        { failureReason: { contains: trimmed, mode: "insensitive" } },
+        { user: { is: { email: { contains: trimmed, mode: "insensitive" } } } },
+        { user: { is: { name: { contains: trimmed, mode: "insensitive" } } } },
       ];
       if (/^\d{7,13}$/.test(trimmed)) {
         if (trimmed.startsWith("0")) {

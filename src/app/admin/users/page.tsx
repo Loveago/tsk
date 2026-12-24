@@ -115,7 +115,13 @@ export default function AdminUsersPage() {
       .catch(() => {});
   }, []);
 
+  const abortRef = React.useRef<AbortController | null>(null);
+
   const load = React.useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
     if (q) params.set("q", q);
@@ -130,7 +136,7 @@ export default function AdminUsersPage() {
     if (affiliateFilter) params.set("affiliate", affiliateFilter);
 
     try {
-      const res = await fetch(`/api/admin/users?${params}`);
+      const res = await fetch(`/api/admin/users?${params}`, { signal: controller.signal });
       const json = await res.json();
       setData(json.data ?? []);
       setTotal(json.total ?? 0);
@@ -138,16 +144,21 @@ export default function AdminUsersPage() {
       if (json.counts) {
         setCounts(json.counts);
       }
-    } catch {
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
       toast("Failed to load users", "error");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [page, pageSize, q, role, status, balance, overdraft, pricingProfileId, hasOrders, hasSignupCode, registrationPayment, affiliateFilter, toast]);
 
   React.useEffect(() => {
     const t = setTimeout(load, 250);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+    };
   }, [load]);
 
   React.useEffect(() => {
