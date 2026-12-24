@@ -36,6 +36,7 @@ const NETWORK_BADGES: Record<string, string> = {
   MTN: "bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30",
   TELECEL: "bg-red-100 text-red-900 border-red-300 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30",
   AIRTELTIGO: "bg-blue-100 text-blue-900 border-blue-300 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30",
+  AIRTELTIGO_BIGTIME: "bg-cyan-100 text-cyan-900 border-cyan-300 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30",
 };
 
 function StatusBadge({ status }: { status: string }) {

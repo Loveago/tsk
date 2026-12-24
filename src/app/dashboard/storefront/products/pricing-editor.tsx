@@ -21,6 +21,15 @@ const NETWORK_STYLES: Record<string, string> = {
   MTN: "bg-yellow-100 text-yellow-800 dark:bg-yellow-500/15 dark:text-yellow-300",
   TELECEL: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300",
   AIRTELTIGO: "bg-blue-100 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300",
+  AIRTELTIGO_BIGTIME: "bg-cyan-100 text-cyan-800 dark:bg-cyan-500/15 dark:text-cyan-300",
+};
+
+const NETWORK_LABELS: Record<string, string> = {
+  ALL: "All networks",
+  MTN: "MTN",
+  TELECEL: "Telecel",
+  AIRTELTIGO: "AT iShare",
+  AIRTELTIGO_BIGTIME: "AT Big Time",
 };
 
 export function PricingEditor({
@@ -246,14 +255,14 @@ export function PricingEditor({
       </div>
 
       {/* Network filter */}
-      <div className="flex gap-2">
-        {["ALL", "MTN", "TELECEL", "AIRTELTIGO"].map((n) => (
+      <div className="flex flex-wrap gap-2">
+        {["ALL", "MTN", "TELECEL", "AIRTELTIGO", "AIRTELTIGO_BIGTIME"].map((n) => (
           <button
             key={n}
             onClick={() => setFilter(n)}
             className={`h-8 rounded-full px-3 text-xs font-bold ${filter === n ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}
           >
-            {n === "ALL" ? "All networks" : n}
+            {NETWORK_LABELS[n] ?? n}
           </button>
         ))}
       </div>
@@ -324,7 +333,7 @@ function ProductCard({
   return (
     <div className={`rounded-xl border p-4 ${checked ? "border-violet-500 ring-1 ring-violet-500" : "border-slate-200"} bg-white dark:border-slate-800 dark:bg-[#0d1526]`}>
       <div className="flex items-center justify-between">
-        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${NETWORK_STYLES[pkg.network] ?? "bg-slate-100"}`}>{pkg.network}</span>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${NETWORK_STYLES[pkg.network] ?? "bg-slate-100"}`}>{NETWORK_LABELS[pkg.network] ?? pkg.network}</span>
         <label className="flex items-center gap-1 text-xs text-slate-500">
           <input type="checkbox" checked={checked} onChange={onSelect} disabled={isBusy} />
           select

@@ -77,6 +77,8 @@ const NETWORK_COLOURS: Record<string, string> = {
     "bg-red-100 text-red-800 border-red-300 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30",
   AIRTELTIGO:
     "bg-blue-100 text-blue-800 border-blue-300 dark:bg-blue-500/20 dark:text-blue-300 dark:border-blue-500/30",
+  AIRTELTIGO_BIGTIME:
+    "bg-cyan-100 text-cyan-800 border-cyan-300 dark:bg-cyan-500/20 dark:text-cyan-300 dark:border-cyan-500/30",
 };
 
 export default async function StorefrontOrderPage({
