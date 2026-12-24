@@ -192,6 +192,7 @@ export async function POST(request: NextRequest) {
           MTN: fallbackTiers,
           TELECEL: [],
           AIRTELTIGO: [],
+          AIRTELTIGO_BIGTIME: [],
         },
       },
     });

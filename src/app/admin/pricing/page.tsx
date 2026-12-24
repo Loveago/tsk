@@ -137,7 +137,8 @@ export default function AdminPricingPage() {
           : `Pricing profile "${p.name}" disabled. Users on this profile cannot purchase data.`,
         "success"
       );
-      load();
+      setProfiles((prev) => prev.map((item) => (item.id === p.id ? { ...item, active: nextActive } : item)));
+      load(true);
     } catch {
       toast("Failed to update profile", "error");
     } finally {
@@ -145,25 +146,21 @@ export default function AdminPricingPage() {
     }
   };
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
+  const load = React.useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
-      const [pricingRes, packagesRes] = await Promise.all([
-        fetch("/api/admin/pricing"),
-        fetch("/api/admin/packages"),
-      ]);
+      const pricingRes = await fetch("/api/admin/pricing");
       const pricingJson = await pricingRes.json();
-      const packagesJson = await packagesRes.json();
 
       setProfiles(pricingJson.profiles ?? []);
-      setPackages(packagesJson.packages ?? []);
+      setPackages(pricingJson.packages ?? []);
       if (pricingJson.promoPricing) {
         setPromoPricing(pricingJson.promoPricing);
       }
     } catch {
       toast("Failed to load pricing data", "error");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [toast]);
 
@@ -208,8 +205,11 @@ export default function AdminPricingPage() {
       const json = await res.json();
       if (!res.ok) return toast(json.error ?? "Update failed", "error");
       toast(`Updated ${editingPackage.network} ${editingPackage.gbAmount}GB price to ${priceNum != null ? formatGHS(priceNum) : "None"}`, "success");
+      setPackages((prev) =>
+        prev.map((p) => (p.id === editingPackage.id ? { ...p, retailPriceGHS: priceNum } : p))
+      );
       setEditingPackage(null);
-      load();
+      load(true);
     } finally {
       setSavingPackagePrice(false);
     }
@@ -225,11 +225,32 @@ export default function AdminPricingPage() {
       const json = await res.json();
       if (!res.ok) return toast(json.error ?? "Failed to toggle package status", "error");
       toast(pkg.active ? `${pkg.name} disabled` : `${pkg.name} enabled`, "success");
-      load();
+      setPackages((prev) =>
+        prev.map((p) => (p.id === pkg.id ? { ...p, active: !pkg.active } : p))
+      );
+      load(true);
     } catch {
       toast("Failed to toggle package status", "error");
     }
   };
+
+  // O(1) package lookup map for comparison matrix
+  const packageLookup = React.useMemo(() => {
+    const map = new Map<string, AdminPackage>();
+    for (const p of packages) {
+      map.set(`${p.network}:${p.gbAmount}`, p);
+    }
+    return map;
+  }, [packages]);
+
+  // O(1) counts per network for filter pills
+  const packageCountsByNetwork = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const p of packages) {
+      counts[p.network] = (counts[p.network] ?? 0) + 1;
+    }
+    return counts;
+  }, [packages]);
 
   // Distinct GB amounts across all active packages
   const comparisonSizes = React.useMemo(() => {
@@ -430,7 +451,7 @@ export default function AdminPricingPage() {
         description="Configure distinct pricing across Ghana's 3 networks (MTN, Telecel, AirtelTigo) and reseller profiles."
         actions={
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={load} title="Refresh pricing data">
+            <Button variant="outline" size="sm" onClick={() => load()} title="Refresh pricing data">
               <RefreshCw className="h-4 w-4 mr-1" /> Refresh
             </Button>
             <Button
@@ -552,8 +573,8 @@ export default function AdminPricingPage() {
         </div>
       </div>
 
-      {/* 3 Networks Distinct Rates Banner Cards */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      {/* 4 Networks Distinct Rates Banner Cards */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {networkStats.map((stat) => (
           <div
             key={stat.id}
@@ -661,7 +682,12 @@ export default function AdminPricingPage() {
                       </th>
                       <th className="px-4 py-3 text-blue-700 dark:text-blue-400">
                         <span className="inline-flex items-center gap-1.5">
-                          <span className="h-2 w-2 rounded-full bg-blue-500" /> AirtelTigo Price
+                          <span className="h-2 w-2 rounded-full bg-blue-500" /> AT iShare
+                        </span>
+                      </th>
+                      <th className="px-4 py-3 text-cyan-700 dark:text-cyan-400">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="h-2 w-2 rounded-full bg-cyan-500" /> AT Big Time
                         </span>
                       </th>
                       <th className="px-4 py-3 text-right">Pricing Difference</th>
@@ -669,18 +695,16 @@ export default function AdminPricingPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {comparisonSizes.map((gb) => {
-                      const mtnPkg = packages.find((p) => p.network === "MTN" && p.gbAmount === gb);
-                      const telecelPkg = packages.find(
-                        (p) => p.network === "TELECEL" && p.gbAmount === gb
-                      );
-                      const atPkg = packages.find(
-                        (p) => p.network === "AIRTELTIGO" && p.gbAmount === gb
-                      );
+                      const mtnPkg = packageLookup.get(`MTN:${gb}`);
+                      const telecelPkg = packageLookup.get(`TELECEL:${gb}`);
+                      const atPkg = packageLookup.get(`AIRTELTIGO:${gb}`);
+                      const atBtPkg = packageLookup.get(`AIRTELTIGO_BIGTIME:${gb}`);
 
                       const rates = [
                         mtnPkg?.retailPriceGHS,
                         telecelPkg?.retailPriceGHS,
                         atPkg?.retailPriceGHS,
+                        atBtPkg?.retailPriceGHS,
                       ].filter((r): r is number => r != null && r > 0);
 
                       const isDiff = rates.length > 1 && new Set(rates).size > 1;
@@ -727,16 +751,33 @@ export default function AdminPricingPage() {
                             )}
                           </td>
 
-                          {/* AirtelTigo */}
+                          {/* AirtelTigo iShare */}
                           <td className="px-4 py-3.5">
                             {atPkg ? (
                               <button
                                 type="button"
                                 onClick={() => openEditPackagePrice(atPkg)}
                                 className="group inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-blue-50 hover:text-blue-700 dark:text-slate-200 dark:hover:bg-blue-500/10 dark:hover:text-blue-400 border border-transparent hover:border-blue-200"
-                                title="Click to edit AirtelTigo price"
+                                title="Click to edit AT iShare price"
                               >
                                 <span>{atPkg.retailPriceGHS != null ? formatGHS(atPkg.retailPriceGHS) : "—"}</span>
+                                <Pencil className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400" />
+                              </button>
+                            ) : (
+                              <span className="text-xs text-slate-300 dark:text-slate-600">—</span>
+                            )}
+                          </td>
+
+                          {/* AirtelTigo Big Time */}
+                          <td className="px-4 py-3.5">
+                            {atBtPkg ? (
+                              <button
+                                type="button"
+                                onClick={() => openEditPackagePrice(atBtPkg)}
+                                className="group inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-cyan-50 hover:text-cyan-700 dark:text-slate-200 dark:hover:bg-cyan-500/10 dark:hover:text-cyan-400 border border-transparent hover:border-cyan-200"
+                                title="Click to edit AT Big Time price"
+                              >
+                                <span>{atBtPkg.retailPriceGHS != null ? formatGHS(atBtPkg.retailPriceGHS) : "—"}</span>
                                 <Pencil className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400" />
                               </button>
                             ) : (
@@ -798,7 +839,7 @@ export default function AdminPricingPage() {
                         : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
                     }`}
                   >
-                    {n.label} ({packages.filter((p) => p.network === n.id).length})
+                    {n.label} ({packageCountsByNetwork[n.id] ?? 0})
                   </button>
                 ))}
               </div>
@@ -1066,7 +1107,7 @@ export default function AdminPricingPage() {
         open={profileDialogOpen}
         onClose={() => setProfileDialogOpen(false)}
         profile={editingProfile}
-        onSaved={load}
+        onSaved={() => load(true)}
       />
 
       {/* Quick Edit Package Price Dialog */}

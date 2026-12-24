@@ -193,7 +193,8 @@ export function PricingProfileDialog({
         formattedNetworkTiers = {
           MTN: parseAndDeduplicateTiers(netTiers.MTN, "MTN"),
           TELECEL: parseAndDeduplicateTiers(netTiers.TELECEL, "Telecel"),
-          AIRTELTIGO: parseAndDeduplicateTiers(netTiers.AIRTELTIGO, "AirtelTigo"),
+          AIRTELTIGO: parseAndDeduplicateTiers(netTiers.AIRTELTIGO, "AT iShare"),
+          AIRTELTIGO_BIGTIME: parseAndDeduplicateTiers(netTiers.AIRTELTIGO_BIGTIME, "AT Big Time"),
         };
       } catch (err: any) {
         return toast(err.message, "error");
@@ -205,7 +206,9 @@ export function PricingProfileDialog({
           ? formattedNetworkTiers.MTN
           : formattedNetworkTiers.TELECEL.length > 0
           ? formattedNetworkTiers.TELECEL
-          : formattedNetworkTiers.AIRTELTIGO;
+          : formattedNetworkTiers.AIRTELTIGO.length > 0
+          ? formattedNetworkTiers.AIRTELTIGO
+          : formattedNetworkTiers.AIRTELTIGO_BIGTIME;
 
       if (fallbackTiers.length === 0) {
         return toast("Please configure at least one tier for at least one network", "error");
@@ -267,9 +270,8 @@ export function PricingProfileDialog({
         <div className="flex items-start gap-2 rounded-xl border border-blue-200/60 bg-blue-50/60 p-3 text-xs text-blue-900 dark:border-blue-500/20 dark:bg-blue-500/10 dark:text-blue-200">
           <Info className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" />
           <p>
-            Each of Ghana&apos;s 3 networks (<strong>MTN</strong>, <strong>Telecel</strong>,{" "}
-            <strong>AirtelTigo</strong>) has distinct wholesale costs and bundle sizes. Configure specific
-            rates for each network below.
+            Configure distinct wholesale rates for <strong>MTN</strong>, <strong>Telecel</strong>,{" "}
+            <strong>AT iShare</strong>, and <strong>AT Big Time</strong> below.
           </p>
         </div>
 
