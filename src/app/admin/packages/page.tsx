@@ -24,6 +24,7 @@ export default function AdminPackagesPage() {
     mtn: true,
     telecel: true,
     airteltigo: true,
+    airteltigoBigtime: true,
   });
   const [togglingNetwork, setTogglingNetwork] = React.useState<string | null>(null);
 
@@ -41,6 +42,7 @@ export default function AdminPackagesPage() {
         mtn: setJson.settings.network_mtn_enabled !== "false",
         telecel: setJson.settings.network_telecel_enabled !== "false",
         airteltigo: setJson.settings.network_airteltigo_enabled !== "false",
+        airteltigoBigtime: setJson.settings.network_airteltigo_bigtime_enabled !== "false",
       });
       if (setJson.settings.custom_package_categories) {
         try {
@@ -56,15 +58,23 @@ export default function AdminPackagesPage() {
     load();
   }, [load]);
 
-  const toggleNetwork = async (net: "mtn" | "telecel" | "airteltigo") => {
+  const toggleNetwork = async (net: "mtn" | "telecel" | "airteltigo" | "airteltigoBigtime") => {
     const keyMap = {
       mtn: "network_mtn_enabled",
       telecel: "network_telecel_enabled",
       airteltigo: "network_airteltigo_enabled",
+      airteltigoBigtime: "network_airteltigo_bigtime_enabled",
+    };
+    const labelMap = {
+      mtn: "MTN",
+      telecel: "TELECEL",
+      airteltigo: "AT iShare",
+      airteltigoBigtime: "AT Big Time",
     };
     const currentVal = networkSettings[net];
     const nextVal = !currentVal;
     const settingKey = keyMap[net];
+    const label = labelMap[net];
 
     setTogglingNetwork(net);
     try {
@@ -77,12 +87,12 @@ export default function AdminPackagesPage() {
       setNetworkSettings((prev) => ({ ...prev, [net]: nextVal }));
       toast(
         nextVal
-          ? `${net.toUpperCase()} ordering enabled`
-          : `${net.toUpperCase()} ordering paused across all stores, API, and dashboards`,
+          ? `${label} ordering enabled`
+          : `${label} ordering paused across all stores, API, and dashboards`,
         "success"
       );
     } catch {
-      toast(`Failed to update ${net.toUpperCase()} status`, "error");
+      toast(`Failed to update ${label} status`, "error");
     } finally {
       setTogglingNetwork(null);
     }
@@ -165,7 +175,7 @@ export default function AdminPackagesPage() {
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {/* MTN Toggle */}
           <div
             className={`flex items-center justify-between rounded-xl border p-3.5 transition-all ${
@@ -245,7 +255,7 @@ export default function AdminPackagesPage() {
                 AT
               </span>
               <div>
-                <p className="text-xs font-bold text-slate-900 dark:text-white">AirtelTigo Network</p>
+                <p className="text-xs font-bold text-slate-900 dark:text-white">AT iShare</p>
                 <p className={`text-[11px] font-semibold ${networkSettings.airteltigo ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
                   {networkSettings.airteltigo ? "● Active" : "■ Paused"}
                 </p>
@@ -262,6 +272,39 @@ export default function AdminPackagesPage() {
               } disabled:opacity-50`}
             >
               {togglingNetwork === "airteltigo" ? "Saving..." : networkSettings.airteltigo ? "Pause Network" : "Enable Network"}
+            </button>
+          </div>
+
+          {/* AT Big Time Toggle */}
+          <div
+            className={`flex items-center justify-between rounded-xl border p-3.5 transition-all ${
+              networkSettings.airteltigoBigtime
+                ? "border-cyan-200 bg-cyan-50/50 dark:border-cyan-500/20 dark:bg-cyan-500/5"
+                : "border-red-200 bg-red-50/70 dark:border-red-500/20 dark:bg-red-500/10"
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-cyan-500 text-xs font-black text-white shadow-xs">
+                BT
+              </span>
+              <div>
+                <p className="text-xs font-bold text-slate-900 dark:text-white">AT Big Time</p>
+                <p className={`text-[11px] font-semibold ${networkSettings.airteltigoBigtime ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`}>
+                  {networkSettings.airteltigoBigtime ? "● Active" : "■ Paused"}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={togglingNetwork === "airteltigoBigtime"}
+              onClick={() => toggleNetwork("airteltigoBigtime")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-all shadow-xs ${
+                networkSettings.airteltigoBigtime
+                  ? "bg-cyan-600 text-white hover:bg-cyan-700"
+                  : "bg-emerald-600 text-white hover:bg-emerald-700"
+              } disabled:opacity-50`}
+            >
+              {togglingNetwork === "airteltigoBigtime" ? "Saving..." : networkSettings.airteltigoBigtime ? "Pause Network" : "Enable Network"}
             </button>
           </div>
         </div>

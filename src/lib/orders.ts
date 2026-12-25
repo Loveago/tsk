@@ -44,6 +44,12 @@ export function normalizeNetwork(network?: string | null): "MTN" | "TELECEL" | "
 
 export async function isNetworkOrdersPaused(network?: string | null): Promise<boolean> {
   if (await isOrderProcessingHalted()) return true;
+  if (network) {
+    const upper = network.toUpperCase().trim();
+    if (upper === "AIRTELTIGO_BIGTIME" || upper.includes("BIGTIME") || upper.includes("BIG_TIME")) {
+      return (await getSetting("network_airteltigo_bigtime_enabled", "true")) === "false";
+    }
+  }
   const net = normalizeNetwork(network);
   if (!net) return false;
   if (net === "MTN") {
@@ -67,22 +73,24 @@ export async function getNetworkPauseSettings(): Promise<{
     AIRTELTIGO_BIGTIME: boolean;
   };
 }> {
-  const [halted, mtnVal, telecelVal, atVal] = await Promise.all([
+  const [halted, mtnVal, telecelVal, atVal, atBtVal] = await Promise.all([
     isOrderProcessingHalted(),
     getSetting("network_mtn_enabled", "true"),
     getSetting("network_telecel_enabled", "true"),
     getSetting("network_airteltigo_enabled", "true"),
+    getSetting("network_airteltigo_bigtime_enabled", "true"),
   ]);
   const mtnEnabled = !halted && mtnVal !== "false";
   const telecelEnabled = !halted && telecelVal !== "false";
   const atEnabled = !halted && atVal !== "false";
+  const atBtEnabled = !halted && atBtVal !== "false";
   return {
     isHalted: halted,
     networkStatus: {
       MTN: mtnEnabled,
       TELECEL: telecelEnabled,
       AIRTELTIGO: atEnabled,
-      AIRTELTIGO_BIGTIME: atEnabled,
+      AIRTELTIGO_BIGTIME: atBtEnabled,
     },
   };
 }
