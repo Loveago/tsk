@@ -40,15 +40,17 @@ export async function GET(request: NextRequest) {
     const activeSet = new Set(activePackages.map((p) => p.network.toUpperCase()));
     const halted = await isOrderProcessingHalted();
 
-    const [mtnEnabled, telecelEnabled, atEnabled] = await Promise.all([
+    const [mtnEnabled, telecelEnabled, atEnabled, atBtEnabled] = await Promise.all([
       prisma.systemSetting.findUnique({ where: { key: "network_mtn_enabled" } }),
       prisma.systemSetting.findUnique({ where: { key: "network_telecel_enabled" } }),
       prisma.systemSetting.findUnique({ where: { key: "network_airteltigo_enabled" } }),
+      prisma.systemSetting.findUnique({ where: { key: "network_airteltigo_bigtime_enabled" } }),
     ]);
 
     const mtnOk = !halted && activeSet.has("MTN") && mtnEnabled?.value !== "false";
     const telecelOk = !halted && activeSet.has("TELECEL") && telecelEnabled?.value !== "false";
     const atOk = !halted && activeSet.has("AIRTELTIGO") && atEnabled?.value !== "false";
+    const atBtOk = !halted && activeSet.has("AIRTELTIGO_BIGTIME") && atBtEnabled?.value !== "false";
 
     const networks = [
       {
@@ -63,8 +65,13 @@ export async function GET(request: NextRequest) {
       },
       {
         id: "airteltigo",
-        name: "AirtelTigo",
+        name: "AT iShare",
         status: atOk ? "AVAILABLE" : "UNAVAILABLE",
+      },
+      {
+        id: "airteltigo_bigtime",
+        name: "AT Big Time",
+        status: atBtOk ? "AVAILABLE" : "UNAVAILABLE",
       },
     ];
 

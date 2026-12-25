@@ -356,10 +356,10 @@ export async function POST(request: NextRequest) {
 
     // Validate network parameter if provided
     const requestedNetwork = body.network ? String(body.network).trim().toUpperCase() : null;
-    if (requestedNetwork && !["MTN", "TELECEL", "AIRTELTIGO"].includes(requestedNetwork)) {
+    if (requestedNetwork && !["MTN", "TELECEL", "AIRTELTIGO", "AIRTELTIGO_BIGTIME"].includes(requestedNetwork)) {
       throw new ApiError(
         "INVALID_NETWORK",
-        `Unsupported network '${body.network}'. Supported networks are MTN, Telecel, AirtelTigo`,
+        `Unsupported network '${body.network}'. Supported networks are MTN, Telecel, AirtelTigo, AIRTELTIGO_BIGTIME`,
         400
       );
     }
@@ -376,7 +376,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!pkg) {
-      const slugMatch = requestedPackageId.match(/^([a-zA-Z]+)-([0-9.]+)gb$/i);
+      const slugMatch = requestedPackageId.match(/^([a-zA-Z_]+)-([0-9.]+)gb$/i);
       if (slugMatch) {
         const net = slugMatch[1].toUpperCase();
         const gb = parseFloat(slugMatch[2]);

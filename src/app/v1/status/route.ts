@@ -42,8 +42,12 @@ export async function GET(request: NextRequest) {
         status: !halted && activeNetworks.has("TELECEL") ? "OPERATIONAL" : "DEGRADED",
       },
       airteltigo: {
-        name: "AirtelTigo Network",
+        name: "AT iShare Network",
         status: !halted && activeNetworks.has("AIRTELTIGO") ? "OPERATIONAL" : "DEGRADED",
+      },
+      airteltigo_bigtime: {
+        name: "AT Big Time Network",
+        status: !halted && activeNetworks.has("AIRTELTIGO_BIGTIME") ? "OPERATIONAL" : "DEGRADED",
       },
       orderProcessing: {
         name: "Order Processing Engine",

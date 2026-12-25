@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 
     const halted = await isOrderProcessingHalted();
 
-    const [activePackages, mtnEnabled, telecelEnabled, atEnabled] = await Promise.all([
+    const [activePackages, mtnEnabled, telecelEnabled, atEnabled, atBtEnabled] = await Promise.all([
       prisma.dataPackage.findMany({
         where: { active: true },
         select: { network: true, updatedAt: true },
@@ -41,6 +41,7 @@ export async function GET(request: NextRequest) {
       prisma.systemSetting.findUnique({ where: { key: "network_mtn_enabled" } }),
       prisma.systemSetting.findUnique({ where: { key: "network_telecel_enabled" } }),
       prisma.systemSetting.findUnique({ where: { key: "network_airteltigo_enabled" } }),
+      prisma.systemSetting.findUnique({ where: { key: "network_airteltigo_bigtime_enabled" } }),
     ]);
 
     const activeSet = new Set(activePackages.map((p) => p.network.toUpperCase()));
@@ -49,6 +50,7 @@ export async function GET(request: NextRequest) {
     const mtnOrders = !halted && activeSet.has("MTN") && mtnEnabled?.value !== "false";
     const telecelOrders = !halted && activeSet.has("TELECEL") && telecelEnabled?.value !== "false";
     const atOrders = !halted && activeSet.has("AIRTELTIGO") && atEnabled?.value !== "false";
+    const atBtOrders = !halted && activeSet.has("AIRTELTIGO_BIGTIME") && atBtEnabled?.value !== "false";
 
     const data = [
       {
@@ -66,11 +68,18 @@ export async function GET(request: NextRequest) {
         lastUpdated: activePackages.find((p) => p.network === "TELECEL")?.updatedAt.toISOString() || nowIso,
       },
       {
-        network: "AirtelTigo",
+        network: "AT iShare",
         status: atOrders ? "AVAILABLE" : "UNAVAILABLE",
         ordersEnabled: atOrders,
         maintenance: halted || atEnabled?.value === "false",
         lastUpdated: activePackages.find((p) => p.network === "AIRTELTIGO")?.updatedAt.toISOString() || nowIso,
+      },
+      {
+        network: "AT Big Time",
+        status: atBtOrders ? "AVAILABLE" : "UNAVAILABLE",
+        ordersEnabled: atBtOrders,
+        maintenance: halted || atBtEnabled?.value === "false",
+        lastUpdated: activePackages.find((p) => p.network === "AIRTELTIGO_BIGTIME")?.updatedAt.toISOString() || nowIso,
       },
     ];
 
