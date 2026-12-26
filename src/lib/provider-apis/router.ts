@@ -2175,10 +2175,132 @@ export async function syncBigwindataOrder(
 
     return { changed: false, newStatus: order.status };
   } catch (err: any) {
+    if (err?.status === 429) {
+      const retrySec = Number(err.retryAfterSeconds) || 60;
+      bigwindataBackoffUntil = Math.max(bigwindataBackoffUntil, Date.now() + retrySec * 1000);
+      console.warn(`[Bigwindata] Rate limited (429) while syncing order #${orderId}; backing off for ${retrySec}s.`);
+    } else {
+      console.warn(`[Bigwindata] Sync error for order #${orderId}:`, err?.message || err);
+    }
     return { changed: false, error: err?.message || "Bigwindata sync failed" };
   } finally {
     syncingOrders.delete(orderId);
   }
+}
+
+let bigwindataBackoffUntil = 0;
+
+function mapBigwindataStatus(rawStatus?: string | null): "PENDING" | "PROCESSING" | "SUCCESS" | "REFUNDED" | null {
+  const s = (rawStatus || "").toLowerCase().trim();
+  if (s === "delivered" || s === "success" || s === "completed") return "SUCCESS";
+  if (s === "failed" || s === "refunded" || s === "error" || s === "cancelled") return "REFUNDED";
+  if (s === "processing" || s === "placed" || s === "accepted" || s === "in_progress") return "PROCESSING";
+  if (s === "pending") return "PENDING";
+  return null;
+}
+
+/**
+ * Batch-polls in-flight Bigwindata orders using a single GET /orders?limit=100 request
+ * per cycle to avoid triggering HTTP 429 rate limits.
+ */
+export async function syncBigwindataOrdersBatch(
+  orders: Array<{
+    id: number;
+    status: string;
+    providerReference: string | null;
+    updatedAt: Date;
+  }>,
+  actorLabel = "Automatic Partner Poller"
+): Promise<{ checked: number; updated: number; rateLimited?: boolean; error?: string }> {
+  if (orders.length === 0) return { checked: 0, updated: 0 };
+
+  const now = Date.now();
+  if (now < bigwindataBackoffUntil) {
+    const remainingSec = Math.ceil((bigwindataBackoffUntil - now) / 1000);
+    console.log(`[Bigwindata] Skipping poll cycle — rate-limit backoff active (${remainingSec}s remaining).`);
+    return { checked: 0, updated: 0, rateLimited: true };
+  }
+
+  const config = await getProviderRoutingConfig();
+  if (!config.bigwindata?.enabled) {
+    return { checked: 0, updated: 0, error: "Bigwindata integration disabled" };
+  }
+
+  const client = new BigwindataClient(config.bigwindata);
+  let remoteOrders: Awaited<ReturnType<BigwindataClient["listOrders"]>>;
+  try {
+    remoteOrders = await client.listOrders(100);
+  } catch (err: any) {
+    if (err?.status === 429) {
+      const retrySec = Number(err.retryAfterSeconds) || 60;
+      bigwindataBackoffUntil = Date.now() + retrySec * 1000;
+      console.warn(`[Bigwindata] Batch poll rate limited (429); backing off for ${retrySec}s.`);
+      return { checked: 0, updated: 0, rateLimited: true, error: err?.message };
+    }
+    console.error("[Bigwindata] Batch poll error:", err?.message || err);
+    return { checked: 0, updated: 0, error: err?.message || "Bigwindata batch poll failed" };
+  }
+
+  const byRef = new Map<string, (typeof remoteOrders)[number]>();
+  const byId = new Map<string, (typeof remoteOrders)[number]>();
+  for (const r of remoteOrders) {
+    if (r.reference) byRef.set(String(r.reference).trim().toUpperCase(), r);
+    if (r.id !== undefined && r.id !== null) byId.set(String(r.id), r);
+  }
+
+  let updated = 0;
+  for (const order of orders) {
+    if (syncingOrders.has(order.id)) continue;
+    if (["SUCCESS", "FAILED", "CANCELLED", "REFUNDED"].includes(order.status)) continue;
+    if (!order.providerReference || !order.providerReference.startsWith("BIGWIN:")) continue;
+
+    const rawRef = order.providerReference.replace(/^BIGWIN:/i, "").trim();
+    if (!rawRef) continue;
+
+    const match = byRef.get(rawRef.toUpperCase()) || byId.get(rawRef);
+    if (!match) continue;
+
+    const rawStatus = (match.status || "").toLowerCase().trim();
+    const targetStatus = mapBigwindataStatus(rawStatus);
+    if (!targetStatus || targetStatus === order.status) continue;
+
+    syncingOrders.add(order.id);
+    try {
+      if (targetStatus === "REFUNDED" || targetStatus === "SUCCESS") {
+        await recordOrderApiLog({
+          orderId: order.id,
+          provider: "BIGWINDATA",
+          action: "SYNC_ORDER",
+          endpoint: `${config.bigwindata.baseUrl || DEFAULT_BIGWINDATA_BASE_URL}/api/orders/${rawRef}`,
+          method: "GET",
+          statusCode: 200,
+          success: targetStatus === "SUCCESS",
+          ...(targetStatus === "REFUNDED"
+            ? { errorMessage: `Order marked as ${rawStatus} by Bigwindata (automated refund)` }
+            : {}),
+          responsePayload: match,
+          providerReference: order.providerReference,
+        });
+      }
+
+      await changeOrderStatus(
+        order.id,
+        targetStatus,
+        targetStatus === "REFUNDED"
+          ? `Delivery status synced from Bigwindata (${rawStatus}) - automated refund`
+          : `Delivery status synced from Bigwindata (${rawStatus})`,
+        { id: "system", label: actorLabel },
+        { force: true }
+      );
+      updated += 1;
+    } catch (err: any) {
+      console.error(`[Bigwindata] Failed updating order #${order.id}:`, err?.message || err);
+    } finally {
+      syncingOrders.delete(order.id);
+    }
+  }
+
+  return { checked: orders.length, updated };
 }
 
 const lastCheckedGhcOrders = new Map<number, number>();

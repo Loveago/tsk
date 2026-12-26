@@ -52,7 +52,23 @@ export class BigwindataClient {
           json?.message ||
           json?.error ||
           `Bigwindata request failed with status ${res.status}`;
-        throw new Error(errorMsg);
+        const err = new Error(errorMsg) as Error & {
+          status?: number;
+          retryAfterSeconds?: number;
+        };
+        err.status = res.status;
+        if (res.status === 429) {
+          const retryAfterHeader = Number(res.headers.get("retry-after"));
+          const retryAfterBody = Number(json?.retry_after);
+          const retrySeconds =
+            Number.isFinite(retryAfterBody) && retryAfterBody > 0
+              ? retryAfterBody
+              : Number.isFinite(retryAfterHeader) && retryAfterHeader > 0
+              ? retryAfterHeader
+              : 60;
+          err.retryAfterSeconds = retrySeconds;
+        }
+        throw err;
       }
 
       if (json && json.status === "error") {
@@ -251,6 +267,47 @@ export class BigwindataClient {
   }
 
   /**
+   * Fetch recent orders in a single API request to avoid hitting rate limits.
+   */
+  async listOrders(limit = 100): Promise<
+    Array<{
+      id: number;
+      reference: string;
+      status: string;
+      recipient: string;
+      network: string;
+      bundle: string;
+      capacity_gb: number;
+      price: string;
+      rawPrice: number;
+      [key: string]: any;
+    }>
+  > {
+    const listRes = await this.request<{
+      status: string;
+      data: {
+        orders: Array<{
+          id: number;
+          reference: string;
+          status: string;
+          recipient: string;
+          network: string;
+          bundle: string;
+          capacity_gb: number;
+          price: string;
+          rawPrice: number;
+          [key: string]: any;
+        }>;
+      };
+    }>(`/orders?limit=${Math.min(Math.max(limit, 1), 100)}`);
+
+    if (listRes && listRes.status === "success" && Array.isArray(listRes.data?.orders)) {
+      return listRes.data.orders;
+    }
+    return [];
+  }
+
+  /**
    * Query status of an order by reference or order ID
    */
   async getOrderStatus(orderIdOrReference: string | number): Promise<{
@@ -294,48 +351,32 @@ export class BigwindataClient {
             raw: d,
           };
         }
-      } catch {
+      } catch (err: any) {
+        if (err?.status === 429) {
+          throw err;
+        }
         // Fall back to order list lookup
       }
     }
 
     // 2. Query /orders list (up to 100 recent orders) and find matching item by ID or reference
-    const listRes = await this.request<{
-      status: string;
-      data: {
-        orders: Array<{
-          id: number;
-          reference: string;
-          status: string;
-          recipient: string;
-          network: string;
-          bundle: string;
-          capacity_gb: number;
-          price: string;
-          rawPrice: number;
-          [key: string]: any;
-        }>;
+    const orders = await this.listOrders(100);
+    const match = orders.find(
+      (o) => String(o.id) === rawRef || o.reference === rawRef
+    );
+    if (match) {
+      return {
+        id: Number(match.id) || 0,
+        reference: match.reference || rawRef,
+        status: match.status || "unknown",
+        recipient: match.recipient || "",
+        network: match.network || "",
+        bundle: match.bundle || "",
+        capacity_gb: Number(match.capacity_gb) || 0,
+        price: match.price || "",
+        rawPrice: Number(match.rawPrice) || 0,
+        raw: match,
       };
-    }>(`/orders?limit=100`);
-
-    if (listRes && listRes.status === "success" && Array.isArray(listRes.data?.orders)) {
-      const match = listRes.data.orders.find(
-        (o) => String(o.id) === rawRef || o.reference === rawRef
-      );
-      if (match) {
-        return {
-          id: Number(match.id) || 0,
-          reference: match.reference || rawRef,
-          status: match.status || "unknown",
-          recipient: match.recipient || "",
-          network: match.network || "",
-          bundle: match.bundle || "",
-          capacity_gb: Number(match.capacity_gb) || 0,
-          price: match.price || "",
-          rawPrice: Number(match.rawPrice) || 0,
-          raw: match,
-        };
-      }
     }
 
     throw new Error(`Bigwindata order not found for identifier: ${rawRef}`);

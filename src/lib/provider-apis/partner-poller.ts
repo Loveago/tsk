@@ -1,5 +1,5 @@
 import { prisma } from "../prisma";
-import { syncBigwindataOrder, syncGhconnectOrder, syncBigwinTelecelOrder, syncAdhgroupOrder } from "./router";
+import { syncBigwindataOrdersBatch, syncGhconnectOrder, syncBigwinTelecelOrder, syncAdhgroupOrder } from "./router";
 
 let isPolling = false;
 
@@ -113,14 +113,10 @@ export function startPartnerOrderPoller() {
           });
 
           if (inFlightBigwinOrders.length > 0) {
-            console.log(`[PartnerOrderPoller] Polling ${inFlightBigwinOrders.length} in-flight Bigwindata order(s)...`);
-          }
-
-          for (const order of inFlightBigwinOrders) {
-            try {
-              await syncBigwindataOrder(order, "Automatic Partner Poller");
-            } catch (err: any) {
-              console.error(`[PartnerOrderPoller] Error syncing Bigwindata order #${order.id}:`, err?.message || err);
+            console.log(`[PartnerOrderPoller] Batch-polling ${inFlightBigwinOrders.length} in-flight Bigwindata order(s) (1 API request)...`);
+            const batchResult = await syncBigwindataOrdersBatch(inFlightBigwinOrders, "Automatic Partner Poller");
+            if (batchResult.updated > 0) {
+              console.log(`[PartnerOrderPoller] Updated ${batchResult.updated} Bigwindata order(s).`);
             }
           }
         } catch (err: any) {
