@@ -10,6 +10,7 @@ import {
 import {
   isOrderProcessingHalted,
   isNetworkOrdersPaused,
+  normalizeApiNetwork,
   getDefaultProfileId,
   getPricingForProfile,
   resolveUserWholesalePrice,
@@ -355,11 +356,11 @@ export async function POST(request: NextRequest) {
     const recipient = phoneValidation.data;
 
     // Validate network parameter if provided
-    const requestedNetwork = body.network ? String(body.network).trim().toUpperCase() : null;
-    if (requestedNetwork && !["MTN", "TELECEL", "AIRTELTIGO", "AIRTELTIGO_BIGTIME"].includes(requestedNetwork)) {
+    const requestedNetwork = body.network ? normalizeApiNetwork(String(body.network)) : null;
+    if (body.network && !requestedNetwork) {
       throw new ApiError(
         "INVALID_NETWORK",
-        `Unsupported network '${body.network}'. Supported networks are MTN, Telecel, AirtelTigo, AIRTELTIGO_BIGTIME`,
+        `Unsupported network '${body.network}'. Supported networks are MTN, Telecel, AirtelTigo (AT iShare), and AIRTELTIGO_BIGTIME (AT Big Time / AT_BIGTIME)`,
         400
       );
     }

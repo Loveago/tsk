@@ -7,7 +7,7 @@ import {
   logApiRequestEntry,
   ApiError,
 } from "@/lib/developer-api";
-import { getDefaultProfileId, getEffectivePricingProfileForUser, resolveUserWholesalePrice } from "@/lib/orders";
+import { getDefaultProfileId, getEffectivePricingProfileForUser, normalizeApiNetwork, resolveUserWholesalePrice } from "@/lib/orders";
 
 export async function OPTIONS() {
   return new NextResponse(null, {
@@ -31,7 +31,10 @@ export async function GET(request: NextRequest) {
     requestId = authContext.requestId;
 
     const url = new URL(request.url);
-    const networkFilter = url.searchParams.get("network")?.trim().toUpperCase();
+    const rawNetworkFilter = url.searchParams.get("network")?.trim();
+    const networkFilter = rawNetworkFilter
+      ? normalizeApiNetwork(rawNetworkFilter) ?? rawNetworkFilter.toUpperCase()
+      : undefined;
     const availableFilter = url.searchParams.get("available")?.trim().toLowerCase();
 
     // Query master packages

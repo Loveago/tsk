@@ -42,6 +42,37 @@ export function normalizeNetwork(network?: string | null): "MTN" | "TELECEL" | "
   return null;
 }
 
+export function normalizeApiNetwork(
+  network?: string | null
+): "MTN" | "TELECEL" | "AIRTELTIGO" | "AIRTELTIGO_BIGTIME" | null {
+  if (!network) return null;
+  const upper = network.toUpperCase().trim().replace(/[\s-]+/g, "_");
+  if (
+    upper === "AIRTELTIGO_BIGTIME" ||
+    upper === "AIRTELTIGO_BIG_TIME" ||
+    upper === "AT_BIGTIME" ||
+    upper === "AT_BIG_TIME" ||
+    upper === "BIGTIME" ||
+    upper === "BIG_TIME"
+  ) {
+    return "AIRTELTIGO_BIGTIME";
+  }
+  if (
+    upper === "AIRTELTIGO" ||
+    upper === "AT" ||
+    upper === "AT_ISHARE" ||
+    upper === "AIRTELTIGO_ISHARE" ||
+    upper === "ISHARE" ||
+    upper.startsWith("AIRTEL") ||
+    upper.startsWith("TIGO")
+  ) {
+    return "AIRTELTIGO";
+  }
+  if (upper.startsWith("MTN")) return "MTN";
+  if (upper.startsWith("TELECEL") || upper.startsWith("VODAFONE") || upper === "VODA") return "TELECEL";
+  return null;
+}
+
 export async function isNetworkOrdersPaused(network?: string | null): Promise<boolean> {
   if (await isOrderProcessingHalted()) return true;
   if (network) {

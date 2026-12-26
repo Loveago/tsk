@@ -109,7 +109,7 @@ const PLAYGROUND_ENDPOINTS: PlaygroundEndpoint[] = [
     path: "/v1/networks",
     hasBody: false,
     scope: "networks:read",
-    description: "Fetch list of supported telecommunication networks (MTN, Telecel, AT).",
+    description: "Fetch list of supported telecommunication networks (MTN, Telecel, AT iShare, AT Big Time).",
     defaultBody: "",
   },
   {

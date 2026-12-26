@@ -431,7 +431,7 @@ export function DeveloperApplicationCard({
             Connect your website or application to Tskconnect and automate data orders.
           </h2>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Get direct API access to dispatch MTN, Telecel, and AirtelTigo data bundles programmatically from your e-commerce storefront, mobile app, or reseller portal.
+            Get direct API access to dispatch MTN, Telecel, AT iShare, and AT Big Time data bundles programmatically from your e-commerce storefront, mobile app, or reseller portal.
           </p>
 
           <div className="mt-6">

@@ -875,7 +875,7 @@ function verifyTskconnectWebhook(rawBody, signatureHeader, timestampHeader, secr
 
         <ul className="mt-2 space-y-1.5 text-xs text-slate-500 dark:text-slate-400 list-disc list-inside">
           <li><strong>MTN:</strong> Verified against the active database. When number verification is enforced, unverified MTN numbers cannot be ordered.</li>
-          <li><strong>Telecel & AirtelTigo:</strong> Pre-verification is not required. Valid numbers automatically return <code className="font-mono">verified: true</code> and <code className="font-mono">canOrder: true</code>.</li>
+          <li><strong>Telecel, AT iShare &amp; AT Big Time:</strong> Pre-verification is not required. Valid numbers automatically return <code className="font-mono">verified: true</code> and <code className="font-mono">canOrder: true</code>. Supported network values: <code className="font-mono">MTN</code>, <code className="font-mono">TELECEL</code>, <code className="font-mono">AIRTELTIGO</code>, and <code className="font-mono">AIRTELTIGO_BIGTIME</code> (aliases <code className="font-mono">AT_BIGTIME</code> / <code className="font-mono">AT Big Time</code> accepted).</li>
           <li><strong>Sandbox Mode:</strong> When using test keys (<code className="font-mono">ck_test_...</code>), all valid numbers return <code className="font-mono">verified: true</code>.</li>
           <li><strong>Batch Verification:</strong> Check up to 100 phone numbers in a single POST request (array or single string), or query via GET <code className="font-mono">?number=...</code> or <code className="font-mono">?numbers=...</code>.</li>
         </ul>

@@ -89,7 +89,8 @@ export function DeveloperOrdersPanel() {
             <option value="ALL">All Networks</option>
             <option value="MTN">MTN</option>
             <option value="TELECEL">Telecel</option>
-            <option value="AIRTELTIGO">AirtelTigo</option>
+            <option value="AIRTELTIGO">AT iShare (AirtelTigo)</option>
+            <option value="AIRTELTIGO_BIGTIME">AT Big Time</option>
           </select>
         </div>
 

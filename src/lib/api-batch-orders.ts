@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { phoneSchema } from "@/lib/validation";
 import { detectNetworkNameByPrefix } from "@/lib/phone-utils";
-import { resolveUserWholesalePrice, isNetworkOrdersPaused, verifyUserPricingProfileActive } from "@/lib/orders";
+import { resolveUserWholesalePrice, isNetworkOrdersPaused, normalizeApiNetwork, verifyUserPricingProfileActive } from "@/lib/orders";
 import { nextBatchCode } from "@/lib/batches";
 import { sanitizeCustomerRefundNote } from "@/lib/types";
 import { ApiError, formatApiSuccess, logApiRequestEntry } from "@/lib/developer-api";
@@ -121,14 +121,12 @@ export async function validateAndFilterBatchEntries(
     }
 
     // 5. Network resolution
-    const net = (
+    const rawNet =
       entry.network ||
       defaultNetwork ||
       detectNetworkNameByPrefix(normalizedPhone) ||
-      "MTN"
-    )
-      .toUpperCase()
-      .trim();
+      "MTN";
+    const net = normalizeApiNetwork(rawNet) ?? rawNet.toUpperCase().trim();
 
     // 6. Matching active package resolution
     if (await isNetworkOrdersPaused(net)) {
