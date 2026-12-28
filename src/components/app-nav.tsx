@@ -43,6 +43,7 @@ import {
   X,
   Search,
   Check,
+  Phone,
   Compass,
   RotateCcw,
 } from "lucide-react";
@@ -131,6 +132,7 @@ export const adminNav: NavItem[] = [
   { href: "/admin/billing", label: "Billing", icon: Receipt },
   { href: "/admin/reports", label: "Reports", icon: FileBarChart },
   { href: "/admin/api", label: "API", icon: BookOpen },
+  { href: "/admin/ussd", label: "USSD", icon: Phone },
   { href: "/admin/settings", label: "Settings", icon: Settings },
   { href: "/admin/audit-logs", label: "Audit Logs", icon: ScrollText },
 ];

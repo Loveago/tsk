@@ -106,6 +106,38 @@ export async function initializeTransaction(input: {
   });
 }
 
+export interface PaystackMomoChargeResult {
+  status: string; // send_otp | pay_offline | pending | success | failed ...
+  reference: string;
+  display_text?: string;
+  message?: string;
+}
+
+/**
+ * Initiates a direct Mobile Money prompt via Paystack's POST /charge API.
+ * Used for USSD checkout so the customer receives a MoMo PIN prompt on their phone.
+ */
+export async function chargeMobileMoney(input: {
+  email: string;
+  amountPesewas: number;
+  reference: string;
+  phone: string; // 10-digit Ghanaian format 0XXXXXXXXX
+  provider: "mtn" | "vod" | "atl";
+  metadata?: Record<string, unknown>;
+}): Promise<PaystackMomoChargeResult> {
+  return paystackRequest<PaystackMomoChargeResult>("POST", "/charge", {
+    email: input.email,
+    amount: input.amountPesewas,
+    currency: PAYSTACK_CURRENCY,
+    reference: input.reference,
+    mobile_money: {
+      phone: input.phone,
+      provider: input.provider,
+    },
+    metadata: input.metadata,
+  });
+}
+
 export interface PaystackVerification {
   status: string; // success | failed | abandoned | ongoing ...
   reference: string;

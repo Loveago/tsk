@@ -8,6 +8,7 @@ import {
   PAYSTACK_CURRENCY,
 } from "@/lib/paystack";
 import { isStorefrontReference, verifyAndSettleStorefrontOrder } from "@/lib/storefront";
+import { isUssdReference, verifyAndSettleUssdOrder } from "@/lib/ussd";
 
 /**
  * Paystack webhook (charge.success). Authenticated by the HMAC-SHA512
@@ -165,6 +166,23 @@ export async function POST(request: NextRequest) {
         newValue: JSON.stringify({ reference, settled: result.settled, reason: result.reason }),
       });
       return NextResponse.json({ received: true, settled: result.settled });
+    }
+
+    // USSD MoMo payment check
+    if (isUssdReference(reference)) {
+      const result = await verifyAndSettleUssdOrder(reference);
+      await recordAudit({
+        actorLabel: "paystack-webhook",
+        action: "ussd.paystack_settled",
+        target: `ussd-order:${reference}`,
+        newValue: JSON.stringify({
+          reference,
+          settled: result.settled,
+          reason: result.reason,
+          orderId: result.orderId,
+        }),
+      });
+      return NextResponse.json({ received: true, settled: result.settled, orderId: result.orderId });
     }
 
     // Signup registration fee check

@@ -102,6 +102,8 @@ model DataPackage {
   orders             Order[]
   storefrontProducts StorefrontProduct[]
   affiliatePrices    AffiliatePackagePrice[]
+  ussdPrice          UssdPackagePrice?
+  ussdOrders         UssdOrder[]
 
   @@unique([network, gbAmount])
 }
@@ -143,6 +145,7 @@ model Order {
   storefrontOrder StorefrontOrder?
   apiLogs        OrderApiLog[]
   affiliateCommissions AffiliateCommission[]
+  ussdOrders           UssdOrder[]
 
   @@index([userId])
   @@index([status])
@@ -1034,6 +1037,61 @@ model AffiliateCommission {
   @@index([beneficiaryId])
   @@index([sourceUserId])
   @@index([originOrderId])
+}
+
+model UssdPackagePrice {
+  id           String      @id @default(cuid())
+  packageId    String      @unique
+  package      DataPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  priceGHS     Float
+  displayLabel String
+  enabled      Boolean     @default(true)
+  sortOrder    Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([enabled, sortOrder])
+}
+
+model UssdSession {
+  id        String   @id @default(cuid())
+  sessionId String   @unique
+  msisdn    String
+  step      String
+  data      Json?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+  @@index([msisdn])
+}
+
+model UssdOrder {
+  id               String      @id @default(cuid())
+  reference        String      @unique
+  msisdn           String
+  payerPhone       String
+  payerProvider    String // mtn | vod | atl
+  recipientPhone   String
+  network          String // MTN | TELECEL | AIRTELTIGO
+  packageId        String
+  package          DataPackage @relation(fields: [packageId], references: [id])
+  displayLabel     String
+  gbAmount         Float
+  amountGHS        Float
+  feeGHS           Float
+  totalGHS         Float
+  paymentStatus    String      @default("PENDING") // PENDING | PAID | FAILED
+  orderId          Int?
+  order            Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paystackResponse Json?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([paymentStatus, createdAt])
+  @@index([msisdn])
+  @@index([recipientPhone])
 }
 
 model AffiliateWithdrawal {
