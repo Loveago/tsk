@@ -108,12 +108,12 @@ export function startPartnerOrderPoller() {
               providerReference: { startsWith: "BIGWIN:" },
               updatedAt: { lte: cutoffTime },
             },
-            take: 100,
-            orderBy: { updatedAt: "asc" },
+            take: 1000,
+            orderBy: { updatedAt: "desc" },
           });
 
           if (inFlightBigwinOrders.length > 0) {
-            console.log(`[PartnerOrderPoller] Batch-polling ${inFlightBigwinOrders.length} in-flight Bigwindata order(s) (1 API request)...`);
+            console.log(`[PartnerOrderPoller] Batch-polling ${inFlightBigwinOrders.length} in-flight Bigwindata order(s) (1-2 API requests)...`);
             const batchResult = await syncBigwindataOrdersBatch(inFlightBigwinOrders, "Automatic Partner Poller");
             if (batchResult.updated > 0) {
               console.log(`[PartnerOrderPoller] Updated ${batchResult.updated} Bigwindata order(s).`);

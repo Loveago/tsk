@@ -267,6 +267,57 @@ export class BigwindataClient {
   }
 
   /**
+   * Fetch a single page of orders plus pagination metadata.
+   */
+  async listOrdersPage(
+    limit = 100,
+    page = 1
+  ): Promise<{
+    orders: Array<{
+      id: number;
+      reference: string;
+      status: string;
+      recipient: string;
+      network: string;
+      bundle: string;
+      capacity_gb: number;
+      price: string;
+      rawPrice: number;
+      [key: string]: any;
+    }>;
+    pagination: { total: number; page: number; limit: number; total_pages: number } | null;
+  }> {
+    const safeLimit = Math.min(Math.max(limit, 1), 100);
+    const safePage = Math.max(page, 1);
+    const listRes = await this.request<{
+      status: string;
+      data: {
+        orders: Array<{
+          id: number;
+          reference: string;
+          status: string;
+          recipient: string;
+          network: string;
+          bundle: string;
+          capacity_gb: number;
+          price: string;
+          rawPrice: number;
+          [key: string]: any;
+        }>;
+        pagination?: { total: number; page: number; limit: number; total_pages: number };
+      };
+    }>(`/orders?limit=${safeLimit}&page=${safePage}`);
+
+    if (listRes && listRes.status === "success" && Array.isArray(listRes.data?.orders)) {
+      return {
+        orders: listRes.data.orders,
+        pagination: listRes.data.pagination ?? null,
+      };
+    }
+    return { orders: [], pagination: null };
+  }
+
+  /**
    * Fetch recent orders in a single API request to avoid hitting rate limits.
    */
   async listOrders(limit = 100): Promise<
@@ -283,28 +334,8 @@ export class BigwindataClient {
       [key: string]: any;
     }>
   > {
-    const listRes = await this.request<{
-      status: string;
-      data: {
-        orders: Array<{
-          id: number;
-          reference: string;
-          status: string;
-          recipient: string;
-          network: string;
-          bundle: string;
-          capacity_gb: number;
-          price: string;
-          rawPrice: number;
-          [key: string]: any;
-        }>;
-      };
-    }>(`/orders?limit=${Math.min(Math.max(limit, 1), 100)}`);
-
-    if (listRes && listRes.status === "success" && Array.isArray(listRes.data?.orders)) {
-      return listRes.data.orders;
-    }
-    return [];
+    const res = await this.listOrdersPage(limit, 1);
+    return res.orders;
   }
 
   /**

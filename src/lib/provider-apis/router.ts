@@ -2189,6 +2189,7 @@ export async function syncBigwindataOrder(
 }
 
 let bigwindataBackoffUntil = 0;
+let bigwindataBacklogPage = 2;
 
 function mapBigwindataStatus(rawStatus?: string | null): "PENDING" | "PROCESSING" | "SUCCESS" | "REFUNDED" | null {
   const s = (rawStatus || "").toLowerCase().trim();
@@ -2200,8 +2201,9 @@ function mapBigwindataStatus(rawStatus?: string | null): "PENDING" | "PROCESSING
 }
 
 /**
- * Batch-polls in-flight Bigwindata orders using a single GET /orders?limit=100 request
- * per cycle to avoid triggering HTTP 429 rate limits.
+ * Batch-polls in-flight Bigwindata orders using page 1 (newest 100) every cycle,
+ * plus 1 rotating backlog page (page 2..total_pages) whenever unmatched older orders
+ * remain, keeping API usage to 1-2 requests per cycle.
  */
 export async function syncBigwindataOrdersBatch(
   orders: Array<{
@@ -2227,9 +2229,12 @@ export async function syncBigwindataOrdersBatch(
   }
 
   const client = new BigwindataClient(config.bigwindata);
-  let remoteOrders: Awaited<ReturnType<BigwindataClient["listOrders"]>>;
+  let remoteOrders: Awaited<ReturnType<BigwindataClient["listOrders"]>> = [];
+  let totalPages = 1;
   try {
-    remoteOrders = await client.listOrders(100);
+    const page1 = await client.listOrdersPage(100, 1);
+    remoteOrders = [...page1.orders];
+    totalPages = page1.pagination?.total_pages ?? 1;
   } catch (err: any) {
     if (err?.status === 429) {
       const retrySec = Number(err.retryAfterSeconds) || 60;
@@ -2243,9 +2248,42 @@ export async function syncBigwindataOrdersBatch(
 
   const byRef = new Map<string, (typeof remoteOrders)[number]>();
   const byId = new Map<string, (typeof remoteOrders)[number]>();
-  for (const r of remoteOrders) {
-    if (r.reference) byRef.set(String(r.reference).trim().toUpperCase(), r);
-    if (r.id !== undefined && r.id !== null) byId.set(String(r.id), r);
+  const indexRemote = (list: typeof remoteOrders) => {
+    for (const r of list) {
+      if (r.reference) byRef.set(String(r.reference).trim().toUpperCase(), r);
+      if (r.id !== undefined && r.id !== null) byId.set(String(r.id), r);
+    }
+  };
+  indexRemote(remoteOrders);
+
+  // If any in-flight orders weren't on page 1, sweep 1 older page per cycle (up to 10 pages back by default)
+  const hasUnmatched = orders.some((o) => {
+    if (!o.providerReference || !o.providerReference.startsWith("BIGWIN:")) return false;
+    const rawRef = o.providerReference.replace(/^BIGWIN:/i, "").trim();
+    return Boolean(rawRef) && !byRef.has(rawRef.toUpperCase()) && !byId.has(rawRef);
+  });
+
+  if (hasUnmatched && totalPages >= 2) {
+    const maxBacklogPage = Math.min(totalPages, 15);
+    if (bigwindataBacklogPage < 2 || bigwindataBacklogPage > maxBacklogPage) {
+      bigwindataBacklogPage = 2;
+    }
+    const pageToFetch = bigwindataBacklogPage;
+    try {
+      const extraPage = await client.listOrdersPage(100, pageToFetch);
+      indexRemote(extraPage.orders);
+      bigwindataBacklogPage = pageToFetch >= maxBacklogPage ? 2 : pageToFetch + 1;
+    } catch (err: any) {
+      if (err?.status === 429) {
+        const retrySec = Number(err.retryAfterSeconds) || 60;
+        bigwindataBackoffUntil = Date.now() + retrySec * 1000;
+        console.warn(`[Bigwindata] Backlog page ${pageToFetch} rate limited (429); backing off for ${retrySec}s.`);
+      } else {
+        console.warn(`[Bigwindata] Backlog page ${pageToFetch} error:`, err?.message || err);
+      }
+    }
+  } else if (!hasUnmatched) {
+    bigwindataBacklogPage = 2;
   }
 
   let updated = 0;
