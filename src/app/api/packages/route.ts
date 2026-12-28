@@ -48,17 +48,12 @@ export async function GET(request: NextRequest) {
     const showPricesSetting = await getSetting("show_package_prices_to_users", "true");
     const showPrices = showPricesSetting !== "false";
 
-    // If user is a sub-agent, load parent's custom affiliate prices
-    const affPriceMap = new Map<string, number>();
-    if (showPrices && user.referredById) {
-      const affRows = await prisma.affiliatePackagePrice.findMany({
-        where: { agentId: user.referredById },
-        select: { packageId: true, priceGHS: true },
-      });
-      for (const row of affRows) {
-        if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
-      }
-    }
+    // If user is a sub-agent, load parent's custom affiliate prices for their assigned profile (or default)
+    const { getSubAgentAffiliatePriceMap } = await import("@/lib/orders");
+    const affPriceMap =
+      showPrices && user.referredById
+        ? await getSubAgentAffiliatePriceMap(user.id, user.referredById)
+        : new Map<string, number>();
 
     const data = await Promise.all(
       packages.map(async (p) => {

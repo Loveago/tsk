@@ -48,15 +48,19 @@ model User {
   parentAgent             User?                   @relation("AgentAffiliates", fields: [referredById], references: [id])
   subAgents               User[]                  @relation("AgentAffiliates")
   affiliatePrices         AffiliatePackagePrice[]
-  affiliateCommissions    AffiliateCommission[]   @relation("BeneficiaryCommissions")
-  sourceCommissions       AffiliateCommission[]   @relation("SourceUserCommissions")
-  affiliateBalance        Float                   @default(0)
+  affiliateProfileId      String?
+  affiliateProfile        AffiliatePricingProfile?  @relation("UserAffiliateProfile", fields: [affiliateProfileId], references: [id], onDelete: SetNull)
+  affiliateProfiles       AffiliatePricingProfile[] @relation("AgentAffiliateProfiles")
+  affiliateCommissions    AffiliateCommission[]     @relation("BeneficiaryCommissions")
+  sourceCommissions       AffiliateCommission[]     @relation("SourceUserCommissions")
+  affiliateBalance        Float                     @default(0)
   affiliateWithdrawals    AffiliateWithdrawal[]
 
   @@index([role])
   @@index([status])
   @@index([affiliateCode])
   @@index([referredById])
+  @@index([affiliateProfileId])
 }
 
 model PricingProfile {
@@ -977,18 +981,37 @@ model CashoutRequest {
   @@index([transactionReference])
 }
 
-model AffiliatePackagePrice {
-  id        String      @id @default(cuid())
+model AffiliatePricingProfile {
+  id        String   @id @default(cuid())
   agentId   String
-  agent     User        @relation(fields: [agentId], references: [id], onDelete: Cascade)
-  packageId String
-  package   DataPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
-  priceGHS  Float
-  createdAt DateTime    @default(now())
-  updatedAt DateTime    @updatedAt
+  agent     User     @relation("AgentAffiliateProfiles", fields: [agentId], references: [id], onDelete: Cascade)
+  name      String
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@unique([agentId, packageId])
+  prices        AffiliatePackagePrice[]
+  assignedUsers User[]                  @relation("UserAffiliateProfile")
+
+  @@unique([agentId, name])
   @@index([agentId])
+}
+
+model AffiliatePackagePrice {
+  id        String                   @id @default(cuid())
+  agentId   String
+  agent     User                     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  profileId String?
+  profile   AffiliatePricingProfile? @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  packageId String
+  package   DataPackage              @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  priceGHS  Float
+  createdAt DateTime                 @default(now())
+  updatedAt DateTime                 @updatedAt
+
+  @@unique([profileId, packageId])
+  @@index([agentId])
+  @@index([profileId])
   @@index([packageId])
 }
 

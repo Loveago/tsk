@@ -26,6 +26,10 @@ import {
   Smartphone,
   Clock,
   AlertCircle,
+  Plus,
+  Trash2,
+  Star,
+  Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,6 +45,18 @@ interface SubAgent {
   joinedAt: string;
   orderCount: number;
   tierLevel: number;
+  affiliateProfileId?: string | null;
+  affiliateProfileName?: string | null;
+}
+
+interface AffiliateProfile {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  priceCount: number;
+  assignedCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface Commission {
@@ -119,7 +135,19 @@ export default function AffiliateDashboardPage() {
   // Overview data
   const [overview, setOverview] = useState<OverviewData | null>(null);
 
-  // Pricing sheet
+  // Pricing profiles & sheet
+  const [profiles, setProfiles] = useState<AffiliateProfile[]>([]);
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
+  const [loadingProfileSheet, setLoadingProfileSheet] = useState(false);
+  const [showCreateProfile, setShowCreateProfile] = useState(false);
+  const [newProfileName, setNewProfileName] = useState("");
+  const [cloneFromProfileId, setCloneFromProfileId] = useState<string>("");
+  const [creatingProfile, setCreatingProfile] = useState(false);
+  const [editingProfileName, setEditingProfileName] = useState(false);
+  const [renameProfileInput, setRenameProfileInput] = useState("");
+  const [updatingProfile, setUpdatingProfile] = useState(false);
+  const [assigningSubAgentId, setAssigningSubAgentId] = useState<string | null>(null);
+
   const [pricingSheet, setPricingSheet] = useState<PricingPackage[]>([]);
   const [editedPrices, setEditedPrices] = useState<Record<string, number>>({});
   const [selectedNetwork, setSelectedNetwork] = useState<string>("ALL");
@@ -137,12 +165,38 @@ export default function AffiliateDashboardPage() {
   const [accountName, setAccountName] = useState<string>("");
   const [submittingWithdrawal, setSubmittingWithdrawal] = useState(false);
 
-  // Load overview & pricing
+  const applyPricingSheet = (sheet: PricingPackage[]) => {
+    setPricingSheet(sheet);
+    const initialMap: Record<string, number> = {};
+    sheet.forEach((p) => {
+      initialMap[p.packageId] = p.subAgentWholesalePrice;
+    });
+    setEditedPrices(initialMap);
+  };
+
+  const loadProfileSheet = async (profileId: string) => {
+    setLoadingProfileSheet(true);
+    try {
+      const res = await fetch(`/api/affiliate/pricing?profileId=${encodeURIComponent(profileId)}`);
+      if (res.ok) {
+        const json = await res.json();
+        applyPricingSheet(json.sheet || []);
+      } else {
+        toast("Failed to load profile pricing sheet.", "error");
+      }
+    } catch {
+      toast("Network error loading profile pricing.", "error");
+    } finally {
+      setLoadingProfileSheet(false);
+    }
+  };
+
+  // Load overview, profiles & pricing
   const loadData = async () => {
     try {
-      const [overviewRes, pricingRes] = await Promise.all([
+      const [overviewRes, profilesRes] = await Promise.all([
         fetch("/api/affiliate"),
-        fetch("/api/affiliate/pricing"),
+        fetch("/api/affiliate/profiles"),
       ]);
 
       if (overviewRes.ok) {
@@ -151,20 +205,213 @@ export default function AffiliateDashboardPage() {
         setCustomCodeInput(overviewJson.affiliateCode || "");
       }
 
+      let activeProfileId: string | null = selectedProfileId;
+      if (profilesRes.ok) {
+        const profilesJson = await profilesRes.json();
+        const loadedProfiles: AffiliateProfile[] = profilesJson.profiles || [];
+        setProfiles(loadedProfiles);
+        if (!activeProfileId || !loadedProfiles.some((p) => p.id === activeProfileId)) {
+          const def = loadedProfiles.find((p) => p.isDefault) || loadedProfiles[0];
+          activeProfileId = def?.id ?? null;
+          setSelectedProfileId(activeProfileId);
+        }
+      }
+
+      const pricingUrl = activeProfileId
+        ? `/api/affiliate/pricing?profileId=${encodeURIComponent(activeProfileId)}`
+        : "/api/affiliate/pricing";
+      const pricingRes = await fetch(pricingUrl);
       if (pricingRes.ok) {
         const pricingJson = await pricingRes.json();
-        setPricingSheet(pricingJson.sheet || []);
-        const initialMap: Record<string, number> = {};
-        (pricingJson.sheet || []).forEach((p: PricingPackage) => {
-          initialMap[p.packageId] = p.subAgentWholesalePrice;
-        });
-        setEditedPrices(initialMap);
+        applyPricingSheet(pricingJson.sheet || []);
       }
     } catch (err) {
       console.error("Failed to load affiliate details:", err);
       toast("Failed to load affiliate data.", "error");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSelectProfile = async (profileId: string) => {
+    if (profileId === selectedProfileId) return;
+    setSelectedProfileId(profileId);
+    setEditingProfileName(false);
+    await loadProfileSheet(profileId);
+  };
+
+  const handleCreateProfile = async () => {
+    const name = newProfileName.trim();
+    if (name.length < 2) {
+      toast("Profile name must be at least 2 characters.", "error");
+      return;
+    }
+    setCreatingProfile(true);
+    try {
+      const res = await fetch("/api/affiliate/profiles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          cloneFromProfileId: cloneFromProfileId || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Failed to create pricing profile.", "error");
+        return;
+      }
+      setProfiles(data.profiles || []);
+      setNewProfileName("");
+      setCloneFromProfileId("");
+      setShowCreateProfile(false);
+      if (data.profile?.id) {
+        setSelectedProfileId(data.profile.id);
+        await loadProfileSheet(data.profile.id);
+      }
+      toast(`Created pricing profile "${name}"!`, "success");
+    } catch {
+      toast("Network error while creating pricing profile.", "error");
+    } finally {
+      setCreatingProfile(false);
+    }
+  };
+
+  const handleRenameProfile = async () => {
+    if (!selectedProfileId) return;
+    const name = renameProfileInput.trim();
+    if (name.length < 2) {
+      toast("Profile name must be at least 2 characters.", "error");
+      return;
+    }
+    setUpdatingProfile(true);
+    try {
+      const res = await fetch(`/api/affiliate/profiles/${encodeURIComponent(selectedProfileId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Failed to rename profile.", "error");
+        return;
+      }
+      setProfiles(data.profiles || []);
+      setEditingProfileName(false);
+      toast("Profile renamed!", "success");
+    } catch {
+      toast("Network error while renaming profile.", "error");
+    } finally {
+      setUpdatingProfile(false);
+    }
+  };
+
+  const handleSetDefaultProfile = async () => {
+    if (!selectedProfileId) return;
+    setUpdatingProfile(true);
+    try {
+      const res = await fetch(`/api/affiliate/profiles/${encodeURIComponent(selectedProfileId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isDefault: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Failed to set default profile.", "error");
+        return;
+      }
+      setProfiles(data.profiles || []);
+      toast("Default pricing profile updated!", "success");
+    } catch {
+      toast("Network error while updating default profile.", "error");
+    } finally {
+      setUpdatingProfile(false);
+    }
+  };
+
+  const handleDeleteProfile = async () => {
+    if (!selectedProfileId) return;
+    const active = profiles.find((p) => p.id === selectedProfileId);
+    if (!active || active.isDefault) return;
+    if (
+      !window.confirm(
+        `Delete pricing profile "${active.name}"? Any sub-agents assigned to it will revert to your default pricing.`
+      )
+    ) {
+      return;
+    }
+    setUpdatingProfile(true);
+    try {
+      const res = await fetch(`/api/affiliate/profiles/${encodeURIComponent(selectedProfileId)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Failed to delete profile.", "error");
+        return;
+      }
+      const nextProfiles: AffiliateProfile[] = data.profiles || [];
+      setProfiles(nextProfiles);
+      const nextActive = nextProfiles.find((p) => p.isDefault) || nextProfiles[0];
+      setSelectedProfileId(nextActive?.id ?? null);
+      if (nextActive) await loadProfileSheet(nextActive.id);
+      const ovRes = await fetch("/api/affiliate");
+      if (ovRes.ok) setOverview(await ovRes.json());
+      toast(`Deleted pricing profile "${active.name}".`, "success");
+    } catch {
+      toast("Network error while deleting profile.", "error");
+    } finally {
+      setUpdatingProfile(false);
+    }
+  };
+
+  const handleAssignSubAgentProfile = async (subAgentId: string, profileId: string) => {
+    setAssigningSubAgentId(subAgentId);
+    try {
+      const res = await fetch("/api/affiliate/downlines/assign-profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          subAgentId,
+          profileId: profileId || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Failed to assign pricing profile.", "error");
+        return;
+      }
+      setOverview((prev) =>
+        prev
+          ? {
+              ...prev,
+              downline: prev.downline.map((sa) =>
+                sa.id === subAgentId
+                  ? {
+                      ...sa,
+                      affiliateProfileId: data.affiliateProfileId,
+                      affiliateProfileName: data.affiliateProfileName,
+                    }
+                  : sa
+              ),
+            }
+          : prev
+      );
+      const profRes = await fetch("/api/affiliate/profiles");
+      if (profRes.ok) {
+        const profJson = await profRes.json();
+        setProfiles(profJson.profiles || []);
+      }
+      toast(
+        data.affiliateProfileName
+          ? `Assigned "${data.affiliateProfileName}" profile.`
+          : "Reverted to default pricing profile.",
+        "success"
+      );
+    } catch {
+      toast("Network error while assigning profile.", "error");
+    } finally {
+      setAssigningSubAgentId(null);
     }
   };
 
@@ -271,7 +518,7 @@ export default function AffiliateDashboardPage() {
       const res = await fetch("/api/affiliate/pricing", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prices: payload }),
+        body: JSON.stringify({ profileId: selectedProfileId, prices: payload }),
       });
 
       const data = await res.json();
@@ -280,14 +527,23 @@ export default function AffiliateDashboardPage() {
         return;
       }
 
-      // Refresh pricing sheet
-      const refreshRes = await fetch("/api/affiliate/pricing");
-      if (refreshRes.ok) {
-        const refreshData = await refreshRes.json();
-        setPricingSheet(refreshData.sheet || []);
+      // Refresh pricing sheet & profile counts
+      if (data.sheet) {
+        applyPricingSheet(data.sheet);
+      }
+      const profRes = await fetch("/api/affiliate/profiles");
+      if (profRes.ok) {
+        const profJson = await profRes.json();
+        setProfiles(profJson.profiles || []);
       }
 
-      toast("Sub-agent wholesale pricing updated successfully!", "success");
+      const activeName = profiles.find((p) => p.id === selectedProfileId)?.name;
+      toast(
+        activeName
+          ? `Saved pricing for "${activeName}"!`
+          : "Sub-agent wholesale pricing updated successfully!",
+        "success"
+      );
     } catch {
       toast("Network error while saving pricing sheet.", "error");
     } finally {
@@ -644,6 +900,201 @@ export default function AffiliateDashboardPage() {
       {/* Tab: Sub-Agent Wholesale Pricing */}
       {activeTab === "pricing" && (
         <div className="space-y-6">
+          {/* Pricing Profiles Manager */}
+          <Card className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <CardContent className="p-4 space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                    <Tag className="h-4 w-4 text-emerald-500" />
+                    Pricing Profiles
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Create different pricing tiers and assign them to individual sub-agents in the Downline Agents tab.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setShowCreateProfile((v) => !v);
+                    setCloneFromProfileId(selectedProfileId || "");
+                  }}
+                  className="rounded-xl gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5" /> New Profile
+                </Button>
+              </div>
+
+              {/* Profile Pills */}
+              <div className="flex flex-wrap items-center gap-2">
+                {profiles.map((prof) => {
+                  const isActive = prof.id === selectedProfileId;
+                  return (
+                    <button
+                      key={prof.id}
+                      onClick={() => handleSelectProfile(prof.id)}
+                      className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                        isActive
+                          ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+                          : "bg-slate-50 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      <span>{prof.name}</span>
+                      {prof.isDefault && (
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${
+                            isActive
+                              ? "bg-white/20 text-white"
+                              : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                          }`}
+                        >
+                          Default
+                        </span>
+                      )}
+                      <span
+                        className={`text-[10px] font-mono ${
+                          isActive ? "text-emerald-100" : "text-slate-400"
+                        }`}
+                      >
+                        ({prof.assignedCount} agent{prof.assignedCount === 1 ? "" : "s"})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Profile Actions */}
+              {(() => {
+                const activeProf = profiles.find((p) => p.id === selectedProfileId);
+                if (!activeProf) return null;
+                return (
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                    {editingProfileName ? (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={renameProfileInput}
+                          onChange={(e) => setRenameProfileInput(e.target.value)}
+                          placeholder="Profile name"
+                          className="h-8 w-48 rounded-lg text-xs"
+                        />
+                        <Button
+                          size="sm"
+                          onClick={handleRenameProfile}
+                          disabled={updatingProfile}
+                          className="h-8 rounded-lg text-xs"
+                        >
+                          Save
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setEditingProfileName(false)}
+                          className="h-8 rounded-lg text-xs"
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setRenameProfileInput(activeProf.name);
+                          setEditingProfileName(true);
+                        }}
+                        className="h-8 rounded-lg text-xs gap-1"
+                      >
+                        <Edit2 className="h-3 w-3" /> Rename
+                      </Button>
+                    )}
+
+                    {!activeProf.isDefault && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={handleSetDefaultProfile}
+                          disabled={updatingProfile}
+                          className="h-8 rounded-lg text-xs gap-1"
+                        >
+                          <Star className="h-3 w-3" /> Set as Default
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={handleDeleteProfile}
+                          disabled={updatingProfile}
+                          className="h-8 rounded-lg text-xs gap-1 text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/30"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Create Profile Form */}
+              {showCreateProfile && (
+                <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/20 p-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+                  <div className="flex-1 space-y-1">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      Profile Name
+                    </label>
+                    <Input
+                      value={newProfileName}
+                      onChange={(e) => setNewProfileName(e.target.value)}
+                      placeholder="e.g. VIP Agents, Tier 2"
+                      className="h-9 rounded-lg text-xs bg-white dark:bg-slate-900"
+                    />
+                  </div>
+                  <div className="sm:w-52 space-y-1">
+                    <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                      Copy Prices From
+                    </label>
+                    <select
+                      value={cloneFromProfileId}
+                      onChange={(e) => setCloneFromProfileId(e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs font-medium text-slate-900 dark:text-slate-100"
+                    >
+                      <option value="">Start at my cost</option>
+                      {profiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      onClick={handleCreateProfile}
+                      disabled={creatingProfile}
+                      className="h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
+                    >
+                      {creatingProfile ? "Creating..." : "Create"}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setShowCreateProfile(false)}
+                      className="h-9 rounded-lg text-xs"
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {loadingProfileSheet && (
+            <div className="flex items-center justify-center gap-2 py-6 text-xs text-slate-500">
+              <Spinner className="h-4 w-4 text-emerald-500" />
+              Loading profile prices...
+            </div>
+          )}
+
           {/* Controls Bar */}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-4 rounded-2xl shadow-sm">
             {/* Network Filters */}
@@ -830,6 +1281,7 @@ export default function AffiliateDashboardPage() {
                       <th className="py-3 px-4">Agent Name</th>
                       <th className="py-3 px-4">Level</th>
                       <th className="py-3 px-4">Contact</th>
+                      <th className="py-3 px-4">Pricing Profile</th>
                       <th className="py-3 px-4">Registered Date</th>
                       <th className="py-3 px-4 text-right">Total Orders</th>
                     </tr>
@@ -844,6 +1296,29 @@ export default function AffiliateDashboardPage() {
                         <td className="py-3.5 px-4 text-slate-500 font-mono text-xs">
                           {sa.email ?? "—"}
                           {sa.phone && <div className="text-[11px] text-slate-400">{sa.phone}</div>}
+                        </td>
+                        <td className="py-3.5 px-4">
+                          {sa.tierLevel === 1 ? (
+                            <select
+                              value={sa.affiliateProfileId || ""}
+                              disabled={assigningSubAgentId === sa.id}
+                              onChange={(e) => handleAssignSubAgentProfile(sa.id, e.target.value)}
+                              className="h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100 disabled:opacity-50"
+                            >
+                              <option value="">
+                                Default ({profiles.find((p) => p.isDefault)?.name || "Default Pricing"})
+                              </option>
+                              {profiles
+                                .filter((p) => !p.isDefault)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                            </select>
+                          ) : (
+                            <span className="text-xs text-slate-400">—</span>
+                          )}
                         </td>
                         <td className="py-3.5 px-4 text-slate-500 text-xs">
                           {new Date(sa.joinedAt).toLocaleDateString()}

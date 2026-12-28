@@ -299,10 +299,70 @@ export async function getEffectivePricingProfileForUser(
   return profile;
 }
 
+/**
+ * Returns the effective affiliate package price overrides for a sub-agent.
+ * Priority: assigned AffiliatePricingProfile -> parent default profile -> legacy profileId: null rows.
+ */
+export async function getSubAgentAffiliatePriceMap(
+  subAgentId: string | null | undefined,
+  parentAgentId: string | null | undefined,
+  knownAffiliateProfileId?: string | null
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  if (!parentAgentId) return map;
+
+  let profileId = knownAffiliateProfileId;
+  if (profileId === undefined && subAgentId) {
+    const sub = await prisma.user.findUnique({
+      where: { id: subAgentId },
+      select: { affiliateProfileId: true },
+    });
+    profileId = sub?.affiliateProfileId ?? null;
+  }
+
+  let activeProfileId: string | null = null;
+  if (profileId) {
+    const assigned = await prisma.affiliatePricingProfile.findFirst({
+      where: { id: profileId, agentId: parentAgentId },
+      select: { id: true },
+    });
+    activeProfileId = assigned?.id ?? null;
+  }
+
+  if (!activeProfileId) {
+    const defaultProfile = await prisma.affiliatePricingProfile.findFirst({
+      where: { agentId: parentAgentId, isDefault: true },
+      select: { id: true },
+    });
+    activeProfileId = defaultProfile?.id ?? null;
+  }
+
+  const rows = activeProfileId
+    ? await prisma.affiliatePackagePrice.findMany({
+        where: { profileId: activeProfileId },
+        select: { packageId: true, priceGHS: true },
+      })
+    : await prisma.affiliatePackagePrice.findMany({
+        where: { agentId: parentAgentId, profileId: null },
+        select: { packageId: true, priceGHS: true },
+      });
+
+  for (const row of rows) {
+    if (row.priceGHS > 0) map.set(row.packageId, row.priceGHS);
+  }
+  return map;
+}
+
 export async function resolveUserWholesalePrice(
   userIdOrUser:
     | string
-    | { id?: string; role?: string; pricingProfileId?: string | null; referredById?: string | null },
+    | {
+        id?: string;
+        role?: string;
+        pricingProfileId?: string | null;
+        referredById?: string | null;
+        affiliateProfileId?: string | null;
+      },
   pkg: { id?: string; gbAmount: number; network: string; retailPriceGHS?: number | null },
   depth = 0
 ): Promise<number> {
@@ -311,13 +371,16 @@ export async function resolveUserWholesalePrice(
     const userId = typeof userIdOrUser === "string" ? userIdOrUser : userIdOrUser.id;
     let referredById =
       typeof userIdOrUser === "string" ? undefined : userIdOrUser.referredById;
+    let affiliateProfileId =
+      typeof userIdOrUser === "string" ? undefined : userIdOrUser.affiliateProfileId;
 
-    if (userId && referredById === undefined) {
+    if (userId && (referredById === undefined || affiliateProfileId === undefined)) {
       const u = await prisma.user.findUnique({
         where: { id: userId },
-        select: { referredById: true },
+        select: { referredById: true, affiliateProfileId: true },
       });
-      referredById = u?.referredById ?? null;
+      if (referredById === undefined) referredById = u?.referredById ?? null;
+      if (affiliateProfileId === undefined) affiliateProfileId = u?.affiliateProfileId ?? null;
     }
 
     if (referredById) {
@@ -334,15 +397,41 @@ export async function resolveUserWholesalePrice(
       }
 
       if (pkgId) {
-        const affPrice = await prisma.affiliatePackagePrice.findUnique({
-          where: {
-            agentId_packageId: {
-              agentId: referredById,
-              packageId: pkgId,
-            },
-          },
-          select: { priceGHS: true },
-        });
+        let activeProfileId: string | null = null;
+        if (affiliateProfileId) {
+          const assigned = await prisma.affiliatePricingProfile.findFirst({
+            where: { id: affiliateProfileId, agentId: referredById },
+            select: { id: true },
+          });
+          activeProfileId = assigned?.id ?? null;
+        }
+        if (!activeProfileId) {
+          const defaultProfile = await prisma.affiliatePricingProfile.findFirst({
+            where: { agentId: referredById, isDefault: true },
+            select: { id: true },
+          });
+          activeProfileId = defaultProfile?.id ?? null;
+        }
+
+        const affPrice = activeProfileId
+          ? await prisma.affiliatePackagePrice.findUnique({
+              where: {
+                profileId_packageId: {
+                  profileId: activeProfileId,
+                  packageId: pkgId,
+                },
+              },
+              select: { priceGHS: true },
+            })
+          : await prisma.affiliatePackagePrice.findFirst({
+              where: {
+                agentId: referredById,
+                profileId: null,
+                packageId: pkgId,
+              },
+              select: { priceGHS: true },
+            });
+
         if (affPrice && affPrice.priceGHS > 0) {
           return Math.max(parentCost, affPrice.priceGHS);
         }

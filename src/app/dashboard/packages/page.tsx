@@ -25,20 +25,14 @@ export default async function PackagesPage() {
     orderBy: [{ network: "asc" }, { gbAmount: "asc" }],
   });
   const priceMap = new Map(tiers.map((t) => [t.gbAmount, t.priceGHS]));
-  const { getSetting, resolveUserWholesalePrice } = await import("@/lib/orders");
+  const { getSetting, getSubAgentAffiliatePriceMap, resolveUserWholesalePrice } = await import("@/lib/orders");
   const showPricesSetting = await getSetting("show_package_prices_to_users", "true");
   const showPrices = showPricesSetting !== "false";
 
-  const affPriceMap = new Map<string, number>();
-  if (showPrices && user?.referredById) {
-    const affRows = await prisma.affiliatePackagePrice.findMany({
-      where: { agentId: user.referredById },
-      select: { packageId: true, priceGHS: true },
-    });
-    for (const row of affRows) {
-      if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
-    }
-  }
+  const affPriceMap =
+    showPrices && user?.referredById
+      ? await getSubAgentAffiliatePriceMap(user.id, user.referredById)
+      : new Map<string, number>();
 
   const isCustomProfile = profile && !profile.isDefault;
 

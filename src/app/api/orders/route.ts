@@ -218,16 +218,10 @@ export async function POST(request: NextRequest) {
     const packages = await prisma.dataPackage.findMany({ where: { active: true } });
     const pkgMap = new Map(packages.map((p) => [`${p.network.toUpperCase()}:${p.gbAmount}`, p]));
 
-    const affPriceMap = new Map<string, number>();
-    if (user.referredById) {
-      const affRows = await prisma.affiliatePackagePrice.findMany({
-        where: { agentId: user.referredById },
-        select: { packageId: true, priceGHS: true },
-      });
-      for (const row of affRows) {
-        if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
-      }
-    }
+    const { getSubAgentAffiliatePriceMap } = await import("@/lib/orders");
+    const affPriceMap = user.referredById
+      ? await getSubAgentAffiliatePriceMap(user.id, user.referredById)
+      : new Map<string, number>();
 
     let total = 0;
     const priced: Array<(typeof deduplicatedOrders)[number] & { price: number; packageId?: string }> = [];

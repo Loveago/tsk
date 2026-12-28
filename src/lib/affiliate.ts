@@ -326,6 +326,8 @@ export async function getAgentAffiliateOverview(agentId: string) {
     joinedAt: string;
     orderCount: number;
     tierLevel: number;
+    affiliateProfileId: string | null;
+    affiliateProfileName: string | null;
   }> = [];
 
   let frontierIds = [agentId];
@@ -341,6 +343,8 @@ export async function getAgentAffiliateOverview(agentId: string) {
         email: true,
         phone: true,
         createdAt: true,
+        affiliateProfileId: true,
+        affiliateProfile: { select: { name: true } },
         _count: { select: { orders: true } },
       },
       orderBy: { createdAt: "desc" },
@@ -360,6 +364,8 @@ export async function getAgentAffiliateOverview(agentId: string) {
         joinedAt: c.createdAt.toISOString(),
         orderCount: c._count.orders,
         tierLevel: tier,
+        affiliateProfileId: tier === 1 ? c.affiliateProfileId : null,
+        affiliateProfileName: tier === 1 ? c.affiliateProfile?.name ?? null : null,
       });
     }
     frontierIds = nextFrontier;
@@ -450,16 +456,288 @@ export async function getAgentAffiliateOverview(agentId: string) {
 }
 
 /**
- * Returns all active packages with the agent's own wholesale cost and any custom sub-agent price.
+ * Ensures the agent has a default AffiliatePricingProfile and attaches any
+ * legacy profileId: null AffiliatePackagePrice rows to it.
  */
-export async function getAgentAffiliatePricingSheet(agentId: string) {
+export async function ensureDefaultAffiliateProfile(agentId: string) {
+  let defaultProfile = await prisma.affiliatePricingProfile.findFirst({
+    where: { agentId, isDefault: true },
+  });
+
+  if (!defaultProfile) {
+    const first = await prisma.affiliatePricingProfile.findFirst({
+      where: { agentId },
+      orderBy: { createdAt: "asc" },
+    });
+    if (first) {
+      defaultProfile = await prisma.affiliatePricingProfile.update({
+        where: { id: first.id },
+        data: { isDefault: true },
+      });
+    } else {
+      try {
+        defaultProfile = await prisma.affiliatePricingProfile.create({
+          data: {
+            agentId,
+            name: "Default Pricing",
+            isDefault: true,
+          },
+        });
+      } catch (e: any) {
+        if (e?.code === "P2002") {
+          defaultProfile = await prisma.affiliatePricingProfile.findFirst({
+            where: { agentId },
+            orderBy: { createdAt: "asc" },
+          });
+        } else {
+          throw e;
+        }
+      }
+    }
+  }
+
+  if (defaultProfile) {
+    await prisma.affiliatePackagePrice.updateMany({
+      where: { agentId, profileId: null },
+      data: { profileId: defaultProfile.id },
+    });
+  }
+
+  return defaultProfile!;
+}
+
+/**
+ * Lists all pricing profiles created by an agent, with assigned sub-agent counts.
+ */
+export async function getAgentAffiliateProfiles(agentId: string) {
+  await ensureDefaultAffiliateProfile(agentId);
+  const profiles = await prisma.affiliatePricingProfile.findMany({
+    where: { agentId },
+    orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    include: {
+      _count: {
+        select: {
+          prices: true,
+          assignedUsers: true,
+        },
+      },
+    },
+  });
+
+  return profiles.map((p) => ({
+    id: p.id,
+    name: p.name,
+    isDefault: p.isDefault,
+    priceCount: p._count.prices,
+    assignedCount: p._count.assignedUsers,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  }));
+}
+
+/**
+ * Creates a new affiliate pricing profile for an agent, optionally cloning prices from an existing profile.
+ */
+export async function createAgentAffiliateProfile(
+  agentId: string,
+  input: { name: string; cloneFromProfileId?: string | null }
+) {
+  await ensureDefaultAffiliateProfile(agentId);
+  const name = input.name.trim();
+  if (name.length < 2 || name.length > 50) {
+    throw new Error("Profile name must be between 2 and 50 characters.");
+  }
+
+  const existing = await prisma.affiliatePricingProfile.findFirst({
+    where: { agentId, name: { equals: name, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (existing) {
+    throw new Error(`You already have a pricing profile named "${name}".`);
+  }
+
+  let sourcePrices: Array<{ packageId: string; priceGHS: number }> = [];
+  if (input.cloneFromProfileId) {
+    const src = await prisma.affiliatePricingProfile.findFirst({
+      where: { id: input.cloneFromProfileId, agentId },
+      select: { id: true },
+    });
+    if (src) {
+      sourcePrices = await prisma.affiliatePackagePrice.findMany({
+        where: { profileId: src.id },
+        select: { packageId: true, priceGHS: true },
+      });
+    }
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    const profile = await tx.affiliatePricingProfile.create({
+      data: {
+        agentId,
+        name,
+        isDefault: false,
+      },
+    });
+
+    if (sourcePrices.length > 0) {
+      await tx.affiliatePackagePrice.createMany({
+        data: sourcePrices.map((sp) => ({
+          agentId,
+          profileId: profile.id,
+          packageId: sp.packageId,
+          priceGHS: sp.priceGHS,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    return profile;
+  });
+
+  return created;
+}
+
+/**
+ * Updates an affiliate pricing profile's name or sets it as the agent's default profile.
+ */
+export async function updateAgentAffiliateProfile(
+  agentId: string,
+  profileId: string,
+  input: { name?: string; isDefault?: boolean }
+) {
+  const profile = await prisma.affiliatePricingProfile.findFirst({
+    where: { id: profileId, agentId },
+  });
+  if (!profile) {
+    throw new Error("Pricing profile not found.");
+  }
+
+  const data: { name?: string; isDefault?: boolean } = {};
+  if (input.name !== undefined) {
+    const trimmed = input.name.trim();
+    if (trimmed.length < 2 || trimmed.length > 50) {
+      throw new Error("Profile name must be between 2 and 50 characters.");
+    }
+    const conflict = await prisma.affiliatePricingProfile.findFirst({
+      where: {
+        agentId,
+        name: { equals: trimmed, mode: "insensitive" },
+        NOT: { id: profileId },
+      },
+      select: { id: true },
+    });
+    if (conflict) {
+      throw new Error(`You already have a pricing profile named "${trimmed}".`);
+    }
+    data.name = trimmed;
+  }
+
+  if (input.isDefault === true) {
+    return prisma.$transaction(async (tx) => {
+      await tx.affiliatePricingProfile.updateMany({
+        where: { agentId, isDefault: true },
+        data: { isDefault: false },
+      });
+      return tx.affiliatePricingProfile.update({
+        where: { id: profileId },
+        data: { ...data, isDefault: true },
+      });
+    });
+  }
+
+  return prisma.affiliatePricingProfile.update({
+    where: { id: profileId },
+    data,
+  });
+}
+
+/**
+ * Deletes a non-default pricing profile. Any assigned sub-agents revert to the default profile.
+ */
+export async function deleteAgentAffiliateProfile(agentId: string, profileId: string) {
+  const profile = await prisma.affiliatePricingProfile.findFirst({
+    where: { id: profileId, agentId },
+  });
+  if (!profile) {
+    throw new Error("Pricing profile not found.");
+  }
+  if (profile.isDefault) {
+    throw new Error("Cannot delete your default pricing profile. Set another profile as default first.");
+  }
+
+  await prisma.affiliatePricingProfile.delete({
+    where: { id: profileId },
+  });
+
+  return { deleted: true };
+}
+
+/**
+ * Assigns (or clears to default when profileId is null) a pricing profile for a direct sub-agent.
+ */
+export async function assignAffiliateProfileToSubAgent(
+  agentId: string,
+  subAgentId: string,
+  profileId: string | null
+) {
+  const subAgent = await prisma.user.findFirst({
+    where: { id: subAgentId, referredById: agentId },
+    select: { id: true, name: true },
+  });
+  if (!subAgent) {
+    throw new Error("Sub-agent not found in your direct downline.");
+  }
+
+  let resolvedProfileId: string | null = null;
+  let resolvedProfileName: string | null = null;
+  if (profileId) {
+    const profile = await prisma.affiliatePricingProfile.findFirst({
+      where: { id: profileId, agentId },
+      select: { id: true, name: true },
+    });
+    if (!profile) {
+      throw new Error("Selected pricing profile not found.");
+    }
+    resolvedProfileId = profile.id;
+    resolvedProfileName = profile.name;
+  }
+
+  await prisma.user.update({
+    where: { id: subAgentId },
+    data: { affiliateProfileId: resolvedProfileId },
+  });
+
+  return {
+    subAgentId,
+    affiliateProfileId: resolvedProfileId,
+    affiliateProfileName: resolvedProfileName,
+  };
+}
+
+/**
+ * Returns all active packages with the agent's own wholesale cost and any custom sub-agent price
+ * for the specified pricing profile (or the agent's default profile if omitted).
+ */
+export async function getAgentAffiliatePricingSheet(agentId: string, profileId?: string | null) {
+  const defaultProfile = await ensureDefaultAffiliateProfile(agentId);
+  let targetProfile = defaultProfile;
+  if (profileId) {
+    const found = await prisma.affiliatePricingProfile.findFirst({
+      where: { id: profileId, agentId },
+    });
+    if (!found) {
+      throw new Error("Pricing profile not found.");
+    }
+    targetProfile = found;
+  }
+
   const [packages, customPrices] = await Promise.all([
     prisma.dataPackage.findMany({
       where: { active: true },
       orderBy: [{ network: "asc" }, { gbAmount: "asc" }, { sortOrder: "asc" }],
     }),
     prisma.affiliatePackagePrice.findMany({
-      where: { agentId },
+      where: { profileId: targetProfile.id },
     }),
   ]);
 
@@ -498,13 +776,26 @@ export async function getAgentAffiliatePricingSheet(agentId: string) {
 }
 
 /**
- * Saves custom sub-agent pricing overrides for an agent.
+ * Saves custom sub-agent pricing overrides for an agent's pricing profile.
  * Enforces priceGHS >= agentCost.
  */
 export async function saveAgentAffiliatePricingSheet(
   agentId: string,
-  items: Array<{ packageId: string; priceGHS: number | null }>
+  items: Array<{ packageId: string; priceGHS: number | null }>,
+  profileId?: string | null
 ) {
+  const defaultProfile = await ensureDefaultAffiliateProfile(agentId);
+  let targetProfile = defaultProfile;
+  if (profileId) {
+    const found = await prisma.affiliatePricingProfile.findFirst({
+      where: { id: profileId, agentId },
+    });
+    if (!found) {
+      throw new Error("Pricing profile not found.");
+    }
+    targetProfile = found;
+  }
+
   const packages = await prisma.dataPackage.findMany({
     where: { id: { in: items.map((i) => i.packageId) } },
   });
@@ -519,7 +810,7 @@ export async function saveAgentAffiliatePricingSheet(
 
     if (item.priceGHS == null || Number.isNaN(Number(item.priceGHS)) || Number(item.priceGHS) <= 0) {
       await prisma.affiliatePackagePrice.deleteMany({
-        where: { agentId, packageId: pkg.id },
+        where: { profileId: targetProfile.id, packageId: pkg.id },
       });
       cleared++;
       continue;
@@ -543,7 +834,7 @@ export async function saveAgentAffiliatePricingSheet(
     // If left at agentCost (no markup), clear any override so downlines receive default pricing
     if (requested === roundedCost) {
       await prisma.affiliatePackagePrice.deleteMany({
-        where: { agentId, packageId: pkg.id },
+        where: { profileId: targetProfile.id, packageId: pkg.id },
       });
       cleared++;
       continue;
@@ -551,10 +842,11 @@ export async function saveAgentAffiliatePricingSheet(
 
     await prisma.affiliatePackagePrice.upsert({
       where: {
-        agentId_packageId: { agentId, packageId: pkg.id },
+        profileId_packageId: { profileId: targetProfile.id, packageId: pkg.id },
       },
       create: {
         agentId,
+        profileId: targetProfile.id,
         packageId: pkg.id,
         priceGHS: requested,
       },
@@ -565,7 +857,7 @@ export async function saveAgentAffiliatePricingSheet(
     updated++;
   }
 
-  return { updated, cleared };
+  return { updated, cleared, profileId: targetProfile.id };
 }
 
 /**

@@ -87,16 +87,10 @@ export async function GET(request: NextRequest) {
       : [];
     const tierMap = new Map<number, number>(priceTiers.map((t) => [t.gbAmount, t.priceGHS]));
 
-    const affPriceMap = new Map<string, number>();
-    if (user?.referredById) {
-      const affRows = await prisma.affiliatePackagePrice.findMany({
-        where: { agentId: user.referredById },
-        select: { packageId: true, priceGHS: true },
-      });
-      for (const row of affRows) {
-        if (row.priceGHS > 0) affPriceMap.set(row.packageId, row.priceGHS);
-      }
-    }
+    const { getSubAgentAffiliatePriceMap } = await import("@/lib/orders");
+    const affPriceMap = user?.referredById
+      ? await getSubAgentAffiliatePriceMap(user.id, user.referredById)
+      : new Map<string, number>();
 
     const formattedPackages = await Promise.all(
       packages.map(async (pkg) => {
