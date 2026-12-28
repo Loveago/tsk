@@ -85,6 +85,7 @@ export default function AdminUssdPage() {
   const [rows, setRows] = useState<UssdPricingRow[]>([]);
   const [activeNet, setActiveNet] = useState<NetTab>("MTN");
   const [savingPrices, setSavingPrices] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [orders, setOrders] = useState<UssdOrderRow[]>([]);
   const [orderQuery, setOrderQuery] = useState("");
@@ -218,6 +219,37 @@ export default function AdminUssdPage() {
     [rows, activeNet]
   );
 
+  const allSelected =
+    filteredRows.length > 0 && filteredRows.every((r) => selectedIds.has(r.packageId));
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredRows.map((r) => r.packageId)));
+    }
+  };
+
+  const toggleSelectRow = (packageId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(packageId)) next.delete(packageId);
+      else next.add(packageId);
+      return next;
+    });
+  };
+
+  const applyBulkEnabled = (ids: Set<string>, enabled: boolean) => {
+    if (ids.size === 0) return;
+    setRows((prev) =>
+      prev.map((r) => (ids.has(r.packageId) ? { ...r, enabled } : r))
+    );
+    toast(
+      `${enabled ? "Enabled" : "Disabled"} ${ids.size} package(s). Click "Save Prices" to apply.`,
+      "info"
+    );
+  };
+
   if (loading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -350,33 +382,108 @@ export default function AdminUssdPage() {
           </Button>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex items-center gap-2 overflow-x-auto">
-            {(
-              [
-                { id: "MTN", label: "Yellow (MTN)" },
-                { id: "TELECEL", label: "Red (Telecel)" },
-                { id: "AIRTELTIGO", label: "Blue (AirtelTigo)" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveNet(tab.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
-                  activeNet === tab.id
-                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent"
-                    : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-2 overflow-x-auto">
+              {(
+                [
+                  { id: "MTN", label: "Yellow (MTN)" },
+                  { id: "TELECEL", label: "Red (Telecel)" },
+                  { id: "AIRTELTIGO", label: "Blue (AirtelTigo)" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  onClick={() => {
+                    setActiveNet(tab.id);
+                    setSelectedIds(new Set());
+                  }}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-bold border transition ${
+                    activeNet === tab.id
+                      ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-transparent"
+                      : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Bulk Enable / Disable Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              {selectedIds.size > 0 ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => applyBulkEnabled(selectedIds, true)}
+                    className="h-8 rounded-lg text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800 dark:hover:bg-emerald-950/30"
+                  >
+                    Enable Selected ({selectedIds.size})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => applyBulkEnabled(selectedIds, false)}
+                    className="h-8 rounded-lg text-xs text-rose-700 border-rose-300 hover:bg-rose-50 dark:text-rose-400 dark:border-rose-800 dark:hover:bg-rose-950/30"
+                  >
+                    Disable Selected ({selectedIds.size})
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setSelectedIds(new Set())}
+                    className="h-8 rounded-lg text-xs"
+                  >
+                    Clear
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      applyBulkEnabled(
+                        new Set(filteredRows.map((r) => r.packageId)),
+                        true
+                      )
+                    }
+                    className="h-8 rounded-lg text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800 dark:hover:bg-emerald-950/30"
+                  >
+                    Enable All
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      applyBulkEnabled(
+                        new Set(filteredRows.map((r) => r.packageId)),
+                        false
+                      )
+                    }
+                    className="h-8 rounded-lg text-xs text-rose-700 border-rose-300 hover:bg-rose-50 dark:text-rose-400 dark:border-rose-800 dark:hover:bg-rose-950/30"
+                  >
+                    Disable All
+                  </Button>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-y border-slate-200 dark:border-slate-800 text-[11px] uppercase tracking-wider">
                 <tr>
-                  <th className="py-2.5 px-3">Enabled</th>
+                  <th className="py-2.5 px-3 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      onChange={toggleSelectAll}
+                      title="Select all"
+                      className="h-4 w-4 rounded cursor-pointer"
+                    />
+                  </th>
+                  <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3">Internal Bundle</th>
                   <th className="py-2.5 px-3">USSD Label</th>
                   <th className="py-2.5 px-3">Display Price (GHS)</th>
@@ -384,50 +491,71 @@ export default function AdminUssdPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {filteredRows.map((row) => (
-                  <tr key={row.packageId} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                    <td className="py-2.5 px-3">
-                      <input
-                        type="checkbox"
-                        checked={row.enabled}
-                        onChange={(e) => updateRow(row.packageId, { enabled: e.target.checked })}
-                        className="h-4 w-4 rounded"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">
-                      {row.gbAmount} GB
-                      {row.retailPriceGHS != null && (
-                        <span className="ml-2 text-[11px] font-normal text-slate-400">
-                          (Retail: GHS {row.retailPriceGHS.toFixed(2)})
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <Input
-                        value={row.displayLabel}
-                        onChange={(e) => updateRow(row.packageId, { displayLabel: e.target.value })}
-                        className="h-8 w-28 text-xs font-mono"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <Input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={row.priceGHS}
-                        onChange={(e) =>
-                          updateRow(row.packageId, {
-                            priceGHS: parseFloat(e.target.value) || 0,
-                          })
-                        }
-                        className="h-8 w-28 text-xs font-mono"
-                      />
-                    </td>
-                    <td className="py-2.5 px-3 font-mono text-xs text-emerald-600 dark:text-emerald-400">
-                      GHS {previewTotal(row.priceGHS, settings.feePercent).toFixed(2)}
-                    </td>
-                  </tr>
-                ))}
+                {filteredRows.map((row) => {
+                  const isSelected = selectedIds.has(row.packageId);
+                  return (
+                    <tr
+                      key={row.packageId}
+                      className={`hover:bg-slate-50/50 dark:hover:bg-slate-800/30 ${
+                        isSelected ? "bg-blue-50/40 dark:bg-blue-950/20" : ""
+                      }`}
+                    >
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRow(row.packageId)}
+                          className="h-4 w-4 rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() => updateRow(row.packageId, { enabled: !row.enabled })}
+                          className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border transition cursor-pointer ${
+                            row.enabled
+                              ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300"
+                              : "bg-slate-100 text-slate-500 border-slate-300 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700"
+                          }`}
+                        >
+                          {row.enabled ? "Enabled" : "Disabled"}
+                        </button>
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">
+                        {row.gbAmount} GB
+                        {row.retailPriceGHS != null && (
+                          <span className="ml-2 text-[11px] font-normal text-slate-400">
+                            (Retail: GHS {row.retailPriceGHS.toFixed(2)})
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <Input
+                          value={row.displayLabel}
+                          onChange={(e) => updateRow(row.packageId, { displayLabel: e.target.value })}
+                          className="h-8 w-28 text-xs font-mono"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={row.priceGHS}
+                          onChange={(e) =>
+                            updateRow(row.packageId, {
+                              priceGHS: parseFloat(e.target.value) || 0,
+                            })
+                          }
+                          className="h-8 w-28 text-xs font-mono"
+                        />
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-xs text-emerald-600 dark:text-emerald-400">
+                        GHS {previewTotal(row.priceGHS, settings.feePercent).toFixed(2)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
