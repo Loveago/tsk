@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { prisma } from "./prisma";
 import { chargeMobileMoney, verifyTransaction, PAYSTACK_CURRENCY } from "./paystack";
+import { AIRTELTIGO_PREFIXES, TELECEL_PREFIXES } from "./phone-utils";
 
 export type UssdNetworkCode = "MTN" | "TELECEL" | "AIRTELTIGO";
 export type UssdColorLabel = "Yellow" | "Red" | "Blue";
@@ -135,8 +136,8 @@ export function isValidGhanaPhone(phone: string): boolean {
 export function detectPaystackMomoProvider(phone: string): "mtn" | "vod" | "atl" {
   const normalized = normalizeGhanaMsisdn(phone);
   const prefix = normalized.slice(0, 3);
-  if (prefix === "020" || prefix === "050") return "vod";
-  if (prefix === "026" || prefix === "027" || prefix === "056" || prefix === "057") return "atl";
+  if (TELECEL_PREFIXES.includes(prefix)) return "vod";
+  if (AIRTELTIGO_PREFIXES.includes(prefix)) return "atl";
   return "mtn";
 }
 
