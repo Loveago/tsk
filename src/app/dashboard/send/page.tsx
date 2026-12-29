@@ -18,11 +18,6 @@ import { cn } from "@/lib/utils";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { LiveDeliverySpeedCard } from "@/components/send/live-delivery-speed-card";
-import {
-  HighlightedBulkEditor,
-  analyzeBulkLines,
-  type LineStatus,
-} from "@/components/send/highlighted-bulk-editor";
 import { WhatsAppChannelWidget, type WhatsAppChannelConfig } from "@/components/whatsapp-channel-widget";
 import {
   AlertTriangle,
@@ -129,30 +124,6 @@ export default function SendOrderPage() {
     nonPortedItems: Line[];
     rawText: string | null;
   } | null>(null);
-
-  // State for duplicate confirmation dialog
-  const [pendingDuplicates, setPendingDuplicates] = React.useState<{
-    duplicateNumbers: string[];
-    totalDuplicateCount: number;
-    uniqueOrders: Line[];
-    skipped: number;
-    rawText: string | null;
-  } | null>(null);
-
-  // State for blocked network mismatch (e.g. MTN number pasted onto AirtelTigo while MTN is off)
-  const [pendingMismatchBlocked, setPendingMismatchBlocked] = React.useState<{
-    blockedNumbers: Array<{ phoneNumber: string; detectedNetwork: string; gbAmount: number }>;
-    cleanOrders: Line[];
-    skipped: number;
-    rawText: string | null;
-  } | null>(null);
-
-  // Live in-box verification state
-  const [verificationMap, setVerificationMap] = React.useState<
-    Record<string, "verified" | "unverified">
-  >({});
-  const [mtnVerifyEnabled, setMtnVerifyEnabled] = React.useState<boolean>(true);
-  const [checkingLiveVerification, setCheckingLiveVerification] = React.useState(false);
 
   const fetchBalance = React.useCallback(async () => {
     try {
@@ -485,152 +456,6 @@ export default function SendOrderPage() {
     }
   };
 
-  const analyzedLines = React.useMemo(
-    () =>
-      analyzeBulkLines(
-        bulkText,
-        packages,
-        network,
-        networkStatus,
-        verificationMap,
-        mtnVerifyEnabled
-      ),
-    [bulkText, packages, network, networkStatus, verificationMap, mtnVerifyEnabled]
-  );
-
-  // Debounced live verification for MTN numbers pasted inside the box
-  React.useEffect(() => {
-    if (tab !== "paste" || isCurrentNetworkPaused || !network.toUpperCase().startsWith("MTN")) {
-      setCheckingLiveVerification(false);
-      return;
-    }
-
-    const unchecked = Array.from(
-      new Set(
-        analyzedLines
-          .filter((l) => l.status === "checking" && l.parsed?.phoneNumber)
-          .map((l) => l.parsed!.phoneNumber)
-      )
-    );
-    if (unchecked.length === 0) {
-      setCheckingLiveVerification(false);
-      return;
-    }
-
-    let cancelled = false;
-    const timer = setTimeout(async () => {
-      setCheckingLiveVerification(true);
-      try {
-        const res = await fetch("/api/mtn-verification/check", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phoneNumbers: unchecked }),
-        });
-        if (!res.ok || cancelled) return;
-        const data = await res.json();
-        if (cancelled) return;
-        const enabled = Boolean(data.verificationEnabled);
-        setMtnVerifyEnabled(enabled);
-        const unverifiedSet = new Set<string>(data.unverifiedNumbers ?? []);
-        setVerificationMap((prev) => {
-          const next = { ...prev };
-          for (const num of unchecked) {
-            next[num] = enabled && unverifiedSet.has(num) ? "unverified" : "verified";
-          }
-          return next;
-        });
-      } catch {
-        // Ignore transient network errors during live check
-      } finally {
-        if (!cancelled) setCheckingLiveVerification(false);
-      }
-    }, 350);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [analyzedLines, tab, isCurrentNetworkPaused, network]);
-
-  const removeLinesByStatuses = (statuses: LineStatus[]) => {
-    const statusSet = new Set(statuses);
-    const removedCount = analyzedLines.filter((l) => statusSet.has(l.status)).length;
-    const remaining = analyzedLines
-      .filter((l) => !statusSet.has(l.status))
-      .map((l) => l.raw)
-      .join("\n")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
-    setBulkText(remaining);
-    if (removedCount > 0) {
-      toast(`Removed ${removedCount} line(s)`, "info");
-    }
-  };
-
-  const confirmRemoveBlockedMismatch = async () => {
-    if (!pendingMismatchBlocked) return;
-    const modal = pendingMismatchBlocked;
-    setPendingMismatchBlocked(null);
-
-    if (modal.rawText) {
-      const blockedSet = new Set(modal.blockedNumbers.map((b) => b.phoneNumber));
-      setBulkText(removePhoneNumbersFromRawText(modal.rawText, blockedSet));
-    }
-
-    toast(
-      `Removed ${modal.blockedNumbers.length} number(s) from deactivated network.`,
-      "info"
-    );
-
-    if (modal.cleanOrders.length === 0) return;
-    await addParsed(modal.cleanOrders, modal.skipped, "pasted text", modal.rawText ?? undefined);
-  };
-
-  const confirmRemoveDuplicatesAndContinue = async () => {
-    if (!pendingDuplicates) return;
-    const modal = pendingDuplicates;
-    setPendingDuplicates(null);
-
-    if (modal.rawText) {
-      const dedupedText = modal.uniqueOrders
-        .map((o) => `${o.phoneNumber} ${o.gbAmount}GB`)
-        .join("\n");
-      setBulkText(dedupedText);
-    }
-
-    toast(
-      `Removed ${modal.totalDuplicateCount} duplicate(s). Checking remaining ${modal.uniqueOrders.length} order(s)...`,
-      "info"
-    );
-
-    if (modal.uniqueOrders.length === 0) return;
-
-    const activeCheck = await checkActiveOrders(
-      modal.uniqueOrders.map((item) => item.phoneNumber)
-    );
-    if (activeCheck.hasActiveOrders && activeCheck.activeNumbers.length > 0) {
-      const activeSet = new Set(activeCheck.activeNumbers);
-      const cleanOrders = modal.uniqueOrders.filter((item) => !activeSet.has(item.phoneNumber));
-      setPendingActiveOrders({
-        allOrders: modal.uniqueOrders,
-        activeOrders: activeCheck.activeOrders,
-        activeNumbers: activeCheck.activeNumbers,
-        cleanOrders,
-        mode: "add",
-        rawText: modal.rawText,
-        skipped: modal.skipped,
-      });
-      return;
-    }
-
-    await proceedWithMtnVerification(
-      modal.uniqueOrders,
-      modal.skipped,
-      "pasted text",
-      modal.rawText ?? undefined
-    );
-  };
-
   const addParsed = async (parsed: Line[], skipped: number, source: string, rawText?: string) => {
     if (!parsed.length) {
       toast(
@@ -642,49 +467,13 @@ export default function SendOrderPage() {
       return;
     }
 
-    // 0. Block numbers whose prefix belongs to a currently deactivated network
-    // (e.g. MTN prefix pasted onto AirtelTigo while MTN is OFF)
-    const blockedMismatch: Array<{ phoneNumber: string; detectedNetwork: string; gbAmount: number }> = [];
-    const allowedByNetwork: Line[] = [];
-    for (const p of parsed) {
-      const detected = detectNetworkNameByPrefix(p.phoneNumber);
-      const detectedKey =
-        detected === "Telecel" ? "TELECEL" : detected === "AirtelTigo" ? "AIRTELTIGO" : detected === "MTN" ? "MTN" : null;
-      const selectedBase = network.startsWith("TELECEL")
-        ? "TELECEL"
-        : network.startsWith("AIRTELTIGO")
-        ? "AIRTELTIGO"
-        : "MTN";
-      if (detectedKey && detectedKey !== selectedBase && networkStatus[detectedKey] === false) {
-        blockedMismatch.push({
-          phoneNumber: p.phoneNumber,
-          detectedNetwork: detected,
-          gbAmount: p.gbAmount,
-        });
-      } else {
-        allowedByNetwork.push(p);
-      }
-    }
-
-    if (blockedMismatch.length > 0) {
-      setPendingMismatchBlocked({
-        blockedNumbers: blockedMismatch,
-        cleanOrders: allowedByNetwork,
-        skipped,
-        rawText: source === "pasted text" ? (rawText ?? null) : null,
-      });
-      return;
-    }
-
     // 1. Deduplicate within the newly parsed items (keep first occurrence)
     const seenNew = new Set<string>();
     const uniqueFromInput: Line[] = [];
-    const duplicateNumbersSet = new Set<string>();
     let duplicatesInInput = 0;
-    for (const p of allowedByNetwork) {
+    for (const p of parsed) {
       if (seenNew.has(p.phoneNumber)) {
         duplicatesInInput++;
-        duplicateNumbersSet.add(p.phoneNumber);
       } else {
         seenNew.add(p.phoneNumber);
         uniqueFromInput.push(p);
@@ -698,7 +487,6 @@ export default function SendOrderPage() {
     for (const p of uniqueFromInput) {
       if (existingPhones.has(p.phoneNumber)) {
         duplicatesAgainstQueue++;
-        duplicateNumbersSet.add(p.phoneNumber);
       } else {
         toAdd.push(p);
       }
@@ -706,14 +494,10 @@ export default function SendOrderPage() {
 
     const totalDuplicates = duplicatesInInput + duplicatesAgainstQueue;
     if (totalDuplicates > 0) {
-      setPendingDuplicates({
-        duplicateNumbers: Array.from(duplicateNumbersSet),
-        totalDuplicateCount: totalDuplicates,
-        uniqueOrders: toAdd,
-        skipped,
-        rawText: source === "pasted text" ? (rawText ?? null) : null,
-      });
-      return;
+      toast(
+        `${totalDuplicates} duplicate number(s) removed — only 1 order per number is allowed`,
+        "info"
+      );
     }
 
     if (!toAdd.length) {
@@ -1233,52 +1017,15 @@ export default function SendOrderPage() {
 
       {/* Upload card */}
       <div className="rounded-2xl border border-slate-200/70 bg-white shadow-sm dark:border-white/5 dark:bg-[#0d1526]">
-        <div className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/5">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-md shadow-blue-600/25">
-              <FileUp className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-sm font-bold">Send Orders</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Step-by-step bulk order verification &amp; review
-              </p>
-            </div>
-          </div>
-          {/* Step Indicator */}
-          <div className="flex items-center gap-1.5 text-[11px] font-bold">
-            <span
-              className={cn(
-                "rounded-full px-2.5 py-1",
-                lines.length === 0 && !result
-                  ? "bg-brand-600 text-white"
-                  : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-              )}
-            >
-              1. Paste &amp; Check
-            </span>
-            <span className="text-slate-300 dark:text-slate-600">→</span>
-            <span
-              className={cn(
-                "rounded-full px-2.5 py-1",
-                lines.length > 0 && !result
-                  ? "bg-brand-600 text-white"
-                  : "bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-400"
-              )}
-            >
-              2. Review Queue
-            </span>
-            <span className="text-slate-300 dark:text-slate-600">→</span>
-            <span
-              className={cn(
-                "rounded-full px-2.5 py-1",
-                result
-                  ? "bg-emerald-600 text-white"
-                  : "bg-slate-100 text-slate-500 dark:bg-white/5 dark:text-slate-400"
-              )}
-            >
-              3. Send
-            </span>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 dark:border-white/5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-violet-600 text-white shadow-md shadow-blue-600/25">
+            <FileUp className="h-5 w-5" />
+          </span>
+          <div>
+            <h2 className="text-sm font-bold">Send Orders</h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Upload and process order files for sending
+            </p>
           </div>
         </div>
         {/* Network + method */}
@@ -1469,27 +1216,62 @@ export default function SendOrderPage() {
             </div>
           ) : (
             <div className="space-y-3">
-              <HighlightedBulkEditor
-                value={isCurrentNetworkPaused ? "" : bulkText}
-                onChange={(next) => {
-                  if (!isCurrentNetworkPaused) setBulkText(next);
-                }}
-                analyzed={analyzedLines}
-                disabled={!submissionEnabled || isCurrentNetworkPaused}
-                checkingVerification={checkingLiveVerification}
-                onRemoveByStatuses={removeLinesByStatuses}
-                onClear={() => setBulkText("")}
+              <textarea
+                rows={6}
                 placeholder={
                   isCurrentNetworkPaused
-                    ? `${NETWORK_LABELS[network]} is currently deactivated. Please select an active network above.`
-                    : "0535308873 1gb\n0241234567 2\n0270890079 5gb"
+                    ? `${NETWORK_LABELS[network]} is currently deactivated. You cannot paste numbers here. Please select an active network above.`
+                    : "0535308873 1gb\n0241234567,2\n0270890079\n15gb"
                 }
+                value={isCurrentNetworkPaused ? "" : bulkText}
+                disabled={!submissionEnabled || isCurrentNetworkPaused}
+                onChange={(e) => !isCurrentNetworkPaused && setBulkText(e.target.value)}
+                onPaste={(e) => {
+                  if (isCurrentNetworkPaused) {
+                    e.preventDefault();
+                    return;
+                  }
+                  const pasted = e.clipboardData?.getData("text");
+                  if (pasted) {
+                    e.preventDefault();
+                    const converted = normalizeTextNumbers(pasted);
+                    const target = e.currentTarget;
+                    const start = target.selectionStart ?? 0;
+                    const end = target.selectionEnd ?? 0;
+                    const val = target.value;
+                    const next = val.slice(0, start) + converted + val.slice(end);
+                    setBulkText(next);
+                  }
+                }}
+                onBlur={() => {
+                  if (bulkText && !isCurrentNetworkPaused) setBulkText(normalizeTextNumbers(bulkText));
+                }}
+                className={cn(
+                  "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-sm text-slate-900 shadow-sm outline-none transition placeholder:text-slate-400 caret-brand-600 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:caret-brand-400",
+                  isCurrentNetworkPaused &&
+                    "cursor-not-allowed opacity-50 bg-slate-100/80 dark:bg-white/[0.02] text-slate-400 pointer-events-none select-none"
+                )}
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  One order per line (<span className="font-mono font-semibold">number gb</span>). All orders go to{" "}
-                  <span className="font-semibold">{NETWORK_LABELS[network]}</span>.
-                </p>
+                <div className="space-y-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    One order per line or multi-line:{" "}
+                    <span className="font-mono font-semibold">number, gb</span> (e.g.{" "}
+                    <span className="font-mono font-semibold">0535308873 1gb</span>,{" "}
+                    <span className="font-mono font-semibold">0241234567, 2</span>, or number on one line and gb on the next). All orders go
+                    to <span className="font-semibold">{NETWORK_LABELS[network]}</span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                      ✓ Duplicate numbers are automatically filtered so only one order per number is sent.
+                    </p>
+                    {bulkText.trim() && !isCurrentNetworkPaused && (
+                      <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[11px] font-bold text-brand-600 dark:text-brand-400">
+                        {splitOrderLines(bulkText).filter((l) => !isHeaderLine(l)).length} order(s) entered
+                      </span>
+                    )}
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {bulkText.trim() && !isCurrentNetworkPaused && (
                     <>
@@ -1521,6 +1303,15 @@ export default function SendOrderPage() {
                       >
                         Format Numbers
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => setBulkText("")}
+                        className="inline-flex h-9 items-center gap-1 rounded-lg border border-transparent px-2.5 text-xs font-semibold text-red-500 transition hover:bg-red-50 dark:hover:bg-red-500/10"
+                        title="Clear textarea"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Clear</span>
+                      </button>
                     </>
                   )}
                   <button
@@ -1535,7 +1326,7 @@ export default function SendOrderPage() {
                       isCurrentNetworkPaused && "cursor-not-allowed opacity-50 pointer-events-none"
                     )}
                   >
-                    <ClipboardPaste className="h-4 w-4" /> Review &amp; Continue →
+                    <ClipboardPaste className="h-4 w-4" /> Parse &amp; add
                   </button>
                 </div>
               </div>
@@ -1905,111 +1696,6 @@ export default function SendOrderPage() {
       </Dialog>
 
       {/* Insufficient Balance Prompt Dialog */}
-      <Dialog
-        open={!!pendingMismatchBlocked}
-        onClose={() => setPendingMismatchBlocked(null)}
-        title="Network Currently Deactivated"
-      >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-rose-900 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200">
-            <ShieldAlert className="h-5 w-5 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
-            <div className="text-xs space-y-1">
-              <p className="font-semibold text-sm">
-                {pendingMismatchBlocked?.blockedNumbers.length ?? 0} number(s) belong to a deactivated network.
-              </p>
-              <p>
-                You cannot submit these numbers under <strong>{NETWORK_LABELS[network]}</strong> while their network is turned off. Remove them to continue with the remaining orders.
-              </p>
-            </div>
-          </div>
-
-          <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/50 space-y-1.5">
-            {pendingMismatchBlocked?.blockedNumbers.map((b, i) => (
-              <div key={`${b.phoneNumber}-${i}`} className="flex items-center justify-between text-xs font-mono">
-                <span className="font-bold text-rose-700 dark:text-rose-300">{b.phoneNumber}</span>
-                <span className="rounded bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
-                  {b.detectedNetwork} (OFF) · {b.gbAmount}GB
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setPendingMismatchBlocked(null)}
-            >
-              Cancel &amp; Edit
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={confirmRemoveBlockedMismatch}
-              className="bg-rose-600 hover:bg-rose-700 text-white gap-1.5"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove Blocked &amp; Continue ({pendingMismatchBlocked?.cleanOrders.length ?? 0})
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-
-      <Dialog
-        open={!!pendingDuplicates}
-        onClose={() => setPendingDuplicates(null)}
-        title="Duplicate Numbers Detected"
-      >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
-            <div className="text-xs space-y-1">
-              <p className="font-semibold text-sm">
-                {pendingDuplicates?.totalDuplicateCount ?? 0} duplicate order(s) detected.
-              </p>
-              <p>
-                Only one order per number is allowed. Review the duplicate number(s) below and click{" "}
-                <strong>Remove Duplicates &amp; Continue</strong>.
-              </p>
-            </div>
-          </div>
-
-          <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/50">
-            <div className="flex flex-wrap gap-2">
-              {pendingDuplicates?.duplicateNumbers.map((num) => (
-                <span
-                  key={num}
-                  className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-100 px-2.5 py-1 font-mono text-xs font-bold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-200"
-                >
-                  {num}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setPendingDuplicates(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              onClick={confirmRemoveDuplicatesAndContinue}
-              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove Duplicates &amp; Continue ({pendingDuplicates?.uniqueOrders.length ?? 0})
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-
       <Dialog
         open={!!insufficientBalanceModal}
         onClose={() => setInsufficientBalanceModal(null)}
