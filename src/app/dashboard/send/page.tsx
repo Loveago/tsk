@@ -22,12 +22,14 @@ import { WhatsAppChannelWidget, type WhatsAppChannelConfig } from "@/components/
 import {
   AlertTriangle,
   Check,
+  CheckCircle2,
   ClipboardPaste,
   Clock,
   Copy,
   Download,
   FileUp,
   Loader2,
+  X,
   Send,
   ShieldAlert,
   Trash2,
@@ -124,6 +126,23 @@ export default function SendOrderPage() {
     nonPortedItems: Line[];
     rawText: string | null;
   } | null>(null);
+
+  // State for duplicate confirmation modal when sending orders
+  const [pendingDuplicates, setPendingDuplicates] = React.useState<{
+    duplicateNumbers: string[];
+    totalDuplicateCount: number;
+    uniqueOrders: Line[];
+    skipped: number;
+    rawText: string | null;
+    mode: "add" | "submit";
+  } | null>(null);
+
+  // Live auto-parse verification cache
+  const [verificationMap, setVerificationMap] = React.useState<
+    Record<string, "verified" | "unverified">
+  >({});
+  const [mtnVerifyEnabled, setMtnVerifyEnabled] = React.useState<boolean>(true);
+  const [checkingLiveVerification, setCheckingLiveVerification] = React.useState(false);
 
   const fetchBalance = React.useCallback(async () => {
     try {
@@ -456,6 +475,228 @@ export default function SendOrderPage() {
     }
   };
 
+    const parsedFromText = React.useMemo(() => {
+    if (!bulkText.trim() || tab !== "paste" || isCurrentNetworkPaused || !packages.length) {
+      return { items: [] as Line[], duplicateFlags: [] as boolean[], duplicateNumbers: [] as string[], skipped: 0 };
+    }
+    const rawLines = splitOrderLines(bulkText);
+    const items: Line[] = [];
+    const seen = new Set<string>();
+    const dupFlags: boolean[] = [];
+    const dupSet = new Set<string>();
+    let skipped = 0;
+
+    rawLines.forEach((line) => {
+      if (isHeaderLine(line)) return;
+      const parsedLine = parseOrderLine(line, packages, network);
+      if (parsedLine) {
+        const isDup = seen.has(parsedLine.phoneNumber);
+        seen.add(parsedLine.phoneNumber);
+        if (isDup) dupSet.add(parsedLine.phoneNumber);
+        items.push(parsedLine);
+        dupFlags.push(isDup);
+      } else {
+        skipped++;
+      }
+    });
+
+    return {
+      items,
+      duplicateFlags: dupFlags,
+      duplicateNumbers: Array.from(dupSet),
+      skipped,
+    };
+  }, [bulkText, tab, isCurrentNetworkPaused, packages, network]);
+
+  // Auto-verify parsed MTN numbers whenever text is pasted/changed (debounced)
+  React.useEffect(() => {
+    if (tab !== "paste" || isCurrentNetworkPaused || parsedFromText.items.length === 0) {
+      setCheckingLiveVerification(false);
+      return;
+    }
+
+    const mtnPhones = Array.from(
+      new Set(
+        parsedFromText.items
+          .filter((item) => item.network === "MTN")
+          .map((item) => item.phoneNumber)
+      )
+    );
+    const unchecked = mtnPhones.filter((p) => !verificationMap[p]);
+    if (unchecked.length === 0) {
+      setCheckingLiveVerification(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setCheckingLiveVerification(true);
+      try {
+        const res = await fetch("/api/mtn-verification/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phoneNumbers: unchecked }),
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled) return;
+        const enabled = Boolean(data.verificationEnabled);
+        setMtnVerifyEnabled(enabled);
+        const unverifiedSet = new Set<string>(data.unverifiedNumbers ?? []);
+        setVerificationMap((prev) => {
+          const next = { ...prev };
+          for (const num of unchecked) {
+            next[num] = enabled && unverifiedSet.has(num) ? "unverified" : "verified";
+          }
+          return next;
+        });
+      } catch {
+        // Ignore transient network errors during live preview
+      } finally {
+        if (!cancelled) setCheckingLiveVerification(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [parsedFromText.items, tab, isCurrentNetworkPaused, verificationMap]);
+
+  const livePreviewStats = React.useMemo(() => {
+    let verified = 0;
+    let unverified = 0;
+    const unverifiedNums: string[] = [];
+    const seen = new Set<string>();
+    parsedFromText.items.forEach((item, idx) => {
+      if (parsedFromText.duplicateFlags[idx]) return;
+      if (item.network !== "MTN" || !mtnVerifyEnabled) {
+        verified++;
+        return;
+      }
+      const st = verificationMap[item.phoneNumber];
+      if (st === "unverified") {
+        unverified++;
+        if (!seen.has(item.phoneNumber)) {
+          seen.add(item.phoneNumber);
+          unverifiedNums.push(item.phoneNumber);
+        }
+      } else if (st === "verified") {
+        verified++;
+      }
+    });
+    return {
+      verified,
+      unverified,
+      unverifiedNums,
+      duplicates: parsedFromText.duplicateNumbers.length,
+    };
+  }, [parsedFromText, verificationMap, mtnVerifyEnabled]);
+
+  const removeUnverifiedFromBulkText = () => {
+    if (livePreviewStats.unverifiedNums.length === 0) return;
+    const unverifiedSet = new Set(livePreviewStats.unverifiedNums);
+    const cleaned = removePhoneNumbersFromRawText(bulkText, unverifiedSet);
+    setBulkText(cleaned);
+    toast(`Removed ${livePreviewStats.unverifiedNums.length} unverified number(s)`, "info");
+  };
+
+  const removeSingleFromBulkText = (phone: string) => {
+    const cleaned = removePhoneNumbersFromRawText(bulkText, new Set([phone]));
+    setBulkText(cleaned);
+    toast(`Removed ${phone}`, "info");
+  };
+
+  const confirmRemoveDuplicatesAndContinue = async () => {
+    if (!pendingDuplicates) return;
+    const modal = pendingDuplicates;
+    setPendingDuplicates(null);
+
+    if (modal.rawText) {
+      // Rebuild deduplicated text cleanly preserving first occurrence of each number
+      const dedupedText = modal.uniqueOrders
+        .map((o) => `${o.phoneNumber} ${o.gbAmount}GB`)
+        .join("\n");
+      setBulkText(dedupedText);
+    }
+
+    toast(
+      `Removed ${modal.totalDuplicateCount} duplicate order(s). Continuing with ${modal.uniqueOrders.length} unique order(s)...`,
+      "info"
+    );
+
+    if (modal.mode === "submit") {
+      setLines(modal.uniqueOrders);
+      if (modal.uniqueOrders.length > 0) {
+        isSubmittingRef.current = true;
+        setSubmitting(true);
+        await proceedSubmitFlow(modal.uniqueOrders);
+      }
+      return;
+    }
+
+    const activeCheck = await checkActiveOrders(
+      modal.uniqueOrders.map((item) => item.phoneNumber)
+    );
+    if (activeCheck.hasActiveOrders && activeCheck.activeNumbers.length > 0) {
+      const activeSet = new Set(activeCheck.activeNumbers);
+      const cleanOrders = modal.uniqueOrders.filter((item) => !activeSet.has(item.phoneNumber));
+      setPendingActiveOrders({
+        allOrders: modal.uniqueOrders,
+        activeOrders: activeCheck.activeOrders,
+        activeNumbers: activeCheck.activeNumbers,
+        cleanOrders,
+        mode: "add",
+        rawText: modal.rawText,
+        skipped: modal.skipped,
+      });
+      return;
+    }
+
+    await proceedWithMtnVerification(
+      modal.uniqueOrders,
+      modal.skipped,
+      "pasted text",
+      modal.rawText ?? undefined
+    );
+  };
+
+  const sendLivePreviewOrders = async () => {
+    if (parsedFromText.items.length === 0) return;
+
+    // 1. If duplicates exist, show duplicate popup first
+    const seen = new Set<string>();
+    const uniqueOrders: Line[] = [];
+    const dupSet = new Set<string>();
+    let dupCount = 0;
+    for (const item of parsedFromText.items) {
+      if (seen.has(item.phoneNumber)) {
+        dupCount++;
+        dupSet.add(item.phoneNumber);
+      } else {
+        seen.add(item.phoneNumber);
+        uniqueOrders.push(item);
+      }
+    }
+
+    if (dupCount > 0) {
+      setPendingDuplicates({
+        duplicateNumbers: Array.from(dupSet),
+        totalDuplicateCount: dupCount,
+        uniqueOrders,
+        skipped: parsedFromText.skipped,
+        rawText: bulkText,
+        mode: "submit",
+      });
+      return;
+    }
+
+    setLines(uniqueOrders);
+    isSubmittingRef.current = true;
+    setSubmitting(true);
+    await proceedSubmitFlow(uniqueOrders);
+  };
+
   const addParsed = async (parsed: Line[], skipped: number, source: string, rawText?: string) => {
     if (!parsed.length) {
       toast(
@@ -470,10 +711,12 @@ export default function SendOrderPage() {
     // 1. Deduplicate within the newly parsed items (keep first occurrence)
     const seenNew = new Set<string>();
     const uniqueFromInput: Line[] = [];
+    const duplicateNumbersSet = new Set<string>();
     let duplicatesInInput = 0;
     for (const p of parsed) {
       if (seenNew.has(p.phoneNumber)) {
         duplicatesInInput++;
+        duplicateNumbersSet.add(p.phoneNumber);
       } else {
         seenNew.add(p.phoneNumber);
         uniqueFromInput.push(p);
@@ -487,6 +730,7 @@ export default function SendOrderPage() {
     for (const p of uniqueFromInput) {
       if (existingPhones.has(p.phoneNumber)) {
         duplicatesAgainstQueue++;
+        duplicateNumbersSet.add(p.phoneNumber);
       } else {
         toAdd.push(p);
       }
@@ -494,10 +738,15 @@ export default function SendOrderPage() {
 
     const totalDuplicates = duplicatesInInput + duplicatesAgainstQueue;
     if (totalDuplicates > 0) {
-      toast(
-        `${totalDuplicates} duplicate number(s) removed — only 1 order per number is allowed`,
-        "info"
-      );
+      setPendingDuplicates({
+        duplicateNumbers: Array.from(duplicateNumbersSet),
+        totalDuplicateCount: totalDuplicates,
+        uniqueOrders: toAdd,
+        skipped,
+        rawText: source === "pasted text" ? (rawText ?? null) : null,
+        mode: "add",
+      });
+      return;
     }
 
     if (!toAdd.length) {
@@ -871,8 +1120,32 @@ export default function SendOrderPage() {
           else skipped++;
         });
         if (parsed.length > 0) {
+          const seen = new Set<string>();
+          const uniqueOrders: Line[] = [];
+          const dupSet = new Set<string>();
+          let dupCount = 0;
+          for (const p of parsed) {
+            if (seen.has(p.phoneNumber)) {
+              dupCount++;
+              dupSet.add(p.phoneNumber);
+            } else {
+              seen.add(p.phoneNumber);
+              uniqueOrders.push(p);
+            }
+          }
           isSubmittingRef.current = false;
           setSubmitting(false);
+          if (dupCount > 0) {
+            setPendingDuplicates({
+              duplicateNumbers: Array.from(dupSet),
+              totalDuplicateCount: dupCount,
+              uniqueOrders,
+              skipped,
+              rawText: bulkText,
+              mode: "submit",
+            });
+            return;
+          }
           addParsed(parsed, skipped, "pasted text", bulkText);
           return;
         }
@@ -1330,6 +1603,139 @@ export default function SendOrderPage() {
                   </button>
                 </div>
               </div>
+
+              {/* Live Auto-Parsed Verification Preview */}
+              {parsedFromText.items.length > 0 && !isCurrentNetworkPaused && (
+                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-bold text-slate-700 dark:text-slate-200">
+                        Auto-parsed ({parsedFromText.items.length})
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                        <CheckCircle2 className="h-3 w-3" /> {livePreviewStats.verified} Verified
+                      </span>
+                      {livePreviewStats.unverified > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 font-semibold text-amber-800 dark:text-amber-300">
+                          <AlertTriangle className="h-3 w-3" /> {livePreviewStats.unverified} Unverified
+                        </span>
+                      )}
+                      {livePreviewStats.duplicates > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-500/20 px-2.5 py-0.5 font-semibold text-orange-800 dark:text-orange-300">
+                          {livePreviewStats.duplicates} Duplicate(s)
+                        </span>
+                      )}
+                      {checkingLiveVerification && (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                          <Loader2 className="h-3 w-3 animate-spin" /> Checking...
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {livePreviewStats.unverified > 0 && (
+                        <button
+                          type="button"
+                          onClick={removeUnverifiedFromBulkText}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 transition hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Remove Unverified ({livePreviewStats.unverified})
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={sendLivePreviewOrders}
+                        disabled={submitting}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white transition hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        {submitting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Send className="h-3.5 w-3.5" />
+                        )}
+                        Send Order
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="max-h-56 overflow-y-auto divide-y divide-slate-200/70 rounded-lg border border-slate-200/70 bg-white dark:divide-white/5 dark:border-white/10 dark:bg-slate-950/40">
+                    {parsedFromText.items.map((item, idx) => {
+                      const isDup = parsedFromText.duplicateFlags[idx];
+                      const verifyStatus =
+                        item.network !== "MTN" || !mtnVerifyEnabled
+                          ? "verified"
+                          : verificationMap[item.phoneNumber];
+                      const isUnverified = !isDup && verifyStatus === "unverified";
+                      const isVerified = !isDup && verifyStatus === "verified";
+
+                      return (
+                        <div
+                          key={`${item.phoneNumber}-${idx}`}
+                          className={cn(
+                            "flex items-center justify-between gap-2 px-3 py-2 text-xs",
+                            isUnverified && "bg-amber-50/70 dark:bg-amber-500/10",
+                            isVerified && "bg-emerald-50/40 dark:bg-emerald-500/5",
+                            isDup && "bg-orange-50/70 dark:bg-orange-500/10"
+                          )}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={cn(
+                                "font-mono font-bold",
+                                isUnverified
+                                  ? "text-amber-800 dark:text-amber-300"
+                                  : isVerified
+                                  ? "text-emerald-800 dark:text-emerald-300"
+                                  : isDup
+                                  ? "text-orange-800 dark:text-orange-300"
+                                  : "text-slate-800 dark:text-slate-200"
+                              )}
+                            >
+                              {item.phoneNumber}
+                            </span>
+                            <span className="font-semibold text-slate-600 dark:text-slate-400">
+                              {item.gbAmount} GB
+                            </span>
+                            {item.price != null && (
+                              <span className="text-slate-400 hidden sm:inline">
+                                {formatGHS(item.price)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isDup ? (
+                              <span className="rounded-full bg-orange-500/20 px-2 py-0.5 text-[10px] font-bold text-orange-800 dark:text-orange-300">
+                                Duplicate
+                              </span>
+                            ) : isUnverified ? (
+                              <span className="rounded-full bg-amber-400/30 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                                Unverified
+                              </span>
+                            ) : isVerified ? (
+                              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                                Verified
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">Checking...</span>
+                            )}
+                            {isUnverified && (
+                              <button
+                                type="button"
+                                onClick={() => removeSingleFromBulkText(item.phoneNumber)}
+                                className="rounded p-0.5 text-amber-700 hover:bg-amber-200/60 dark:text-amber-300 dark:hover:bg-amber-500/20"
+                                title="Remove unverified number"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1696,6 +2102,60 @@ export default function SendOrderPage() {
       </Dialog>
 
       {/* Insufficient Balance Prompt Dialog */}
+      <Dialog
+        open={!!pendingDuplicates}
+        onClose={() => setPendingDuplicates(null)}
+        title="Duplicate Numbers Detected"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+            <div className="text-xs space-y-1">
+              <p className="font-semibold text-sm">
+                There are {pendingDuplicates?.totalDuplicateCount ?? 0} duplicate order(s) in your list.
+              </p>
+              <p>
+                Only one order per number is allowed. Review the duplicate number(s) below and click{" "}
+                <strong>Remove Duplicates &amp; Continue</strong> to proceed.
+              </p>
+            </div>
+          </div>
+
+          <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex flex-wrap gap-2">
+              {pendingDuplicates?.duplicateNumbers.map((num) => (
+                <span
+                  key={num}
+                  className="inline-flex items-center rounded-lg border border-orange-300 bg-orange-100 px-2.5 py-1 font-mono text-xs font-bold text-orange-900 dark:border-orange-500/40 dark:bg-orange-500/20 dark:text-orange-200"
+                >
+                  {num}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPendingDuplicates(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={confirmRemoveDuplicatesAndContinue}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Remove Duplicates &amp; Continue ({pendingDuplicates?.uniqueOrders.length ?? 0})
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
       <Dialog
         open={!!insufficientBalanceModal}
         onClose={() => setInsufficientBalanceModal(null)}
