@@ -1,20 +1,34 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/components/toast";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { BrandProvider } from "@/components/brand-context";
+import { PwaInstallPrompt } from "@/components/pwa-install-prompt";
 import { getRequestBranding } from "@/lib/whitelabel";
+
+export async function generateViewport(): Promise<Viewport> {
+  const brand = await getRequestBranding();
+  return {
+    themeColor: brand.isAffiliatePortal ? "#059669" : "#2563eb",
+  };
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   const brand = await getRequestBranding();
   return {
     title: `${brand.brandName} — Data Bundle Distribution`,
     description: `${brand.brandName} reseller and API management platform for MTN, Telecel and AirtelTigo data bundles.`,
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "black-translucent",
+      title: brand.brandName,
+    },
     icons: brand.isAffiliatePortal
       ? {
           icon: [{ url: "/partner-icon.svg", type: "image/svg+xml" }],
           shortcut: "/partner-icon.svg",
+          apple: "/partner-icon.svg",
         }
       : {
           icon: [
@@ -36,7 +50,10 @@ export default async function RootLayout({
         <NavigationProgress />
         <BrandProvider brand={brand}>
           <ThemeProvider>
-            <ToastProvider>{children}</ToastProvider>
+            <ToastProvider>
+              {children}
+              <PwaInstallPrompt />
+            </ToastProvider>
           </ThemeProvider>
         </BrandProvider>
       </body>

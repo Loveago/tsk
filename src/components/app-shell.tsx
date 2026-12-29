@@ -23,6 +23,7 @@ import { formatGHS, type AuthUser } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { SystemChatWidget } from "@/components/chat/system-chat-widget";
 import { UserWalkthrough, TourLauncherButton } from "@/components/onboarding/user-walkthrough";
+import { PersistentInstallAppButton } from "@/components/pwa-install-prompt";
 import { PhonePromptModal } from "@/components/dashboard/phone-prompt-modal";
 
 /** Seconds elapsed since the last user interaction (mouse, key, scroll, touch). */
@@ -369,12 +370,11 @@ export function AppShell({
 
           <div className="flex-1" />
 
-          {/* User Walkthrough Tour Trigger (Desktop) */}
-          {!admin && (
-            <div className="hidden sm:flex items-center">
-              <TourLauncherButton />
-            </div>
-          )}
+          {/* User Walkthrough Tour & Persistent Install App Trigger (Desktop) */}
+          <div className="hidden sm:flex items-center gap-1.5">
+            {!admin && <TourLauncherButton />}
+            <PersistentInstallAppButton className="inline-flex h-7 items-center gap-1.5 rounded-full border border-slate-200/80 bg-slate-50 px-2.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 cursor-pointer" />
+          </div>
 
           <div className="flex items-center gap-2 sm:hidden">
             <ThemeToggle />
@@ -469,6 +469,11 @@ export function AppShell({
               <span className="text-[11px]">↗</span>
             </Link>
           )}
+
+          <PersistentInstallAppButton
+            label="Install"
+            className="flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-xs font-bold text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 cursor-pointer"
+          />
 
           <button
             onClick={onLogout}
