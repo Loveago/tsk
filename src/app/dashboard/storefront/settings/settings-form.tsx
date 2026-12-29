@@ -409,7 +409,13 @@ export function StorefrontSettingsForm({
                 )}
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Choose between your free default storefront link or connect your own custom domain from Cloudflare or any registrar.
+                Choose between your free default storefront link or connect your own custom domain from Cloudflare or any registrar.{" "}
+                <a
+                  href="/dashboard/storefront/domain"
+                  className="font-semibold text-violet-600 hover:underline dark:text-violet-400"
+                >
+                  Open dedicated Custom Domain &amp; Auto-SSL tab →
+                </a>
               </p>
             </div>
           </div>

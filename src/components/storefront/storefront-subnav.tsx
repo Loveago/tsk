@@ -3,12 +3,13 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Store, Package, Settings, Wallet, Loader2 } from "lucide-react";
+import { Store, Package, Settings, Wallet, Globe, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const SUBNAV_ITEMS = [
   { href: "/dashboard/storefront", label: "Overview", icon: Store, exact: true },
   { href: "/dashboard/storefront/products", label: "Products & Pricing", icon: Package },
+  { href: "/dashboard/storefront/domain", label: "Custom Domain", icon: Globe },
   { href: "/dashboard/storefront/settings", label: "Settings", icon: Settings },
   { href: "/dashboard/storefront/wallet", label: "Wallet & Payouts", icon: Wallet },
 ];

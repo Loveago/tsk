@@ -9,6 +9,7 @@ import {
   resolveStorefrontDnsConfig,
   getStorefrontUrls,
 } from "@/lib/storefront";
+import { provisionDomainNginxAndSsl } from "@/lib/nginx-ssl";
 
 interface VerificationResult {
   verified: boolean;
@@ -312,6 +313,12 @@ export async function POST(request: NextRequest) {
 
     const check = await verifyCustomDomainConnection(targetDomain);
 
+    // Automatically configure Nginx + Certbot SSL once DNS is verified
+    let provisioning: Awaited<ReturnType<typeof provisionDomainNginxAndSsl>> | null = null;
+    if (check.verified) {
+      provisioning = await provisionDomainNginxAndSsl(targetDomain);
+    }
+
     const updated = await prisma.storefront.update({
       where: { id: storefront.id },
       data: {
@@ -323,12 +330,21 @@ export async function POST(request: NextRequest) {
       },
     });
 
+    const combinedMessage = check.verified
+      ? provisioning?.sslProvisioned
+        ? `Success! "${targetDomain}" is verified, Nginx is configured, and HTTPS SSL is active!`
+        : provisioning?.nginxConfigured
+        ? provisioning.message
+        : check.message
+      : check.error || check.message;
+
     return NextResponse.json({
       verified: check.verified,
       verification: check,
+      provisioning,
       storefront: updated,
       urls: getStorefrontUrls(updated),
-      message: check.verified ? check.message : (check.error || check.message),
+      message: combinedMessage,
     });
   } catch (err) {
     return handleRouteError(err);
