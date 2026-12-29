@@ -114,8 +114,17 @@ export default function SendOrderPage() {
     verifiedItems: Line[];
     verificationEnabled: boolean;
     rawText: string | null;
-    mode: "add" | "submit";
+    mode: "add" | "submit" | "paste";
   } | null>(null);
+
+  // State for duplicate confirmation popup (auto-opens on paste)
+  const [pendingDuplicates, setPendingDuplicates] = React.useState<{
+    duplicateNumbers: string[];
+    totalDuplicateCount: number;
+    rawText: string;
+  } | null>(null);
+
+  const [pasteStatus, setPasteStatus] = React.useState<"idle" | "checking" | "clear">("idle");
 
   // State for confirming ported numbers
   const [pendingPorted, setPendingPorted] = React.useState<{
@@ -535,6 +544,19 @@ export default function SendOrderPage() {
     const unverifiedCount = pendingUnverified.unverifiedNumbers.length;
     setPendingUnverified(null);
 
+    if (mode === "paste") {
+      if (!includeUnverified && unverifiedCount > 0) {
+        const unverifiedSet = new Set(pendingUnverified.unverifiedNumbers);
+        const sourceText = pendingUnverified.rawText || bulkText;
+        setBulkText(removePhoneNumbersFromRawText(sourceText, unverifiedSet));
+        setPasteStatus("clear");
+        toast(`Removed ${unverifiedCount} unverified number(s). Ready to place order.`, "info");
+      } else {
+        setPasteStatus("idle");
+      }
+      return;
+    }
+
     if (mode === "submit") {
       if (pricingProfileDisabled) {
         toast(pricingProfileDisabledMessage || "Your pricing plan is currently disabled by administrator. You cannot purchase data.", "error");
@@ -635,6 +657,106 @@ export default function SendOrderPage() {
       toast("Ported order addition cancelled — input restored for review", "info");
     }
     setPendingPorted(null);
+  };
+
+  const checkPastedText = async (text: string) => {
+    if (!text.trim() || !packages.length || isCurrentNetworkPaused) {
+      setPasteStatus("idle");
+      return;
+    }
+
+    const rawLines = splitOrderLines(text);
+    const parsed: Line[] = [];
+    rawLines.forEach((line) => {
+      if (isHeaderLine(line)) return;
+      const parsedLine = parseOrderLine(line, packages, network);
+      if (parsedLine) parsed.push(parsedLine);
+    });
+
+    if (parsed.length === 0) {
+      setPasteStatus("idle");
+      return;
+    }
+
+    setPasteStatus("checking");
+
+    // 1. Auto-popup for duplicate numbers on paste
+    const seen = new Set<string>();
+    const dupSet = new Set<string>();
+    let dupCount = 0;
+    for (const p of parsed) {
+      if (seen.has(p.phoneNumber)) {
+        dupCount++;
+        dupSet.add(p.phoneNumber);
+      } else {
+        seen.add(p.phoneNumber);
+      }
+    }
+    if (dupCount > 0) {
+      setPasteStatus("idle");
+      setPendingDuplicates({
+        duplicateNumbers: Array.from(dupSet),
+        totalDuplicateCount: dupCount,
+        rawText: text,
+      });
+      return;
+    }
+
+    // 2. Auto-popup for unverified MTN numbers on paste
+    const mtnItems = parsed.filter((item) => item.network === "MTN");
+    if (mtnItems.length > 0) {
+      try {
+        const checkRes = await fetch("/api/mtn-verification/check", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ phoneNumbers: mtnItems.map((item) => item.phoneNumber) }),
+        });
+        if (checkRes.ok) {
+          const checkData = await checkRes.json();
+          const unverifiedList: string[] = checkData.unverifiedNumbers ?? [];
+          if (Boolean(checkData.verificationEnabled) && unverifiedList.length > 0) {
+            setPasteStatus("idle");
+            const unverifiedSet = new Set(unverifiedList);
+            setPendingUnverified({
+              toAdd: parsed,
+              unverifiedNumbers: unverifiedList,
+              verifiedItems: parsed.filter((item) => !unverifiedSet.has(item.phoneNumber)),
+              verificationEnabled: true,
+              rawText: text,
+              mode: "paste",
+            });
+            return;
+          }
+        }
+      } catch {
+        // Ignore transient errors during paste pre-check; submit will re-check
+      }
+    }
+
+    // Clean paste: stay silently ready with All Clear indicator (no popup)
+    setPasteStatus("clear");
+  };
+
+  const removeDuplicatesFromBulkText = () => {
+    if (!pendingDuplicates) return;
+    const rawLines = splitOrderLines(pendingDuplicates.rawText);
+    const seen = new Set<string>();
+    const keptLines: string[] = [];
+    for (const line of rawLines) {
+      if (isHeaderLine(line)) continue;
+      const parsedLine = parseOrderLine(line, packages, network);
+      if (parsedLine) {
+        if (seen.has(parsedLine.phoneNumber)) continue;
+        seen.add(parsedLine.phoneNumber);
+      }
+      keptLines.push(line);
+    }
+    const cleaned = keptLines.join("\n");
+    const count = pendingDuplicates.totalDuplicateCount;
+    setBulkText(cleaned);
+    setPendingDuplicates(null);
+    toast(`Removed ${count} duplicate number(s) — kept 1 order per number.`, "info");
+    void checkPastedText(cleaned);
   };
 
   const handleText = (text: string, source: string) => {
@@ -863,18 +985,37 @@ export default function SendOrderPage() {
       if (!ordersToSubmit.length && tab === "paste" && bulkText.trim()) {
         const rawLines = splitOrderLines(bulkText);
         const parsed: Line[] = [];
-        let skipped = 0;
         rawLines.forEach((line) => {
           if (isHeaderLine(line)) return;
           const parsedLine = parseOrderLine(line, packages, network);
           if (parsedLine) parsed.push(parsedLine);
-          else skipped++;
         });
         if (parsed.length > 0) {
-          isSubmittingRef.current = false;
-          setSubmitting(false);
-          addParsed(parsed, skipped, "pasted text", bulkText);
-          return;
+          // Deduplicate before submitting (pop up if duplicates exist)
+          const seen = new Set<string>();
+          const unique: Line[] = [];
+          const dupSet = new Set<string>();
+          let dupCount = 0;
+          for (const p of parsed) {
+            if (seen.has(p.phoneNumber)) {
+              dupCount++;
+              dupSet.add(p.phoneNumber);
+            } else {
+              seen.add(p.phoneNumber);
+              unique.push(p);
+            }
+          }
+          if (dupCount > 0) {
+            isSubmittingRef.current = false;
+            setSubmitting(false);
+            setPendingDuplicates({
+              duplicateNumbers: Array.from(dupSet),
+              totalDuplicateCount: dupCount,
+              rawText: bulkText,
+            });
+            return;
+          }
+          ordersToSubmit = unique;
         }
       }
 
@@ -1225,7 +1366,12 @@ export default function SendOrderPage() {
                 }
                 value={isCurrentNetworkPaused ? "" : bulkText}
                 disabled={!submissionEnabled || isCurrentNetworkPaused}
-                onChange={(e) => !isCurrentNetworkPaused && setBulkText(e.target.value)}
+                onChange={(e) => {
+                  if (!isCurrentNetworkPaused) {
+                    setBulkText(e.target.value);
+                    setPasteStatus("idle");
+                  }
+                }}
                 onPaste={(e) => {
                   if (isCurrentNetworkPaused) {
                     e.preventDefault();
@@ -1241,6 +1387,7 @@ export default function SendOrderPage() {
                     const val = target.value;
                     const next = val.slice(0, start) + converted + val.slice(end);
                     setBulkText(next);
+                    void checkPastedText(next);
                   }
                 }}
                 onBlur={() => {
@@ -1268,6 +1415,16 @@ export default function SendOrderPage() {
                     {bulkText.trim() && !isCurrentNetworkPaused && (
                       <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-[11px] font-bold text-brand-600 dark:text-brand-400">
                         {splitOrderLines(bulkText).filter((l) => !isHeaderLine(l)).length} order(s) entered
+                      </span>
+                    )}
+                    {pasteStatus === "checking" && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Checking...
+                      </span>
+                    )}
+                    {pasteStatus === "clear" && bulkText.trim() && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        <Check className="h-3 w-3" /> All Clear
                       </span>
                     )}
                   </div>
@@ -1315,18 +1472,27 @@ export default function SendOrderPage() {
                     </>
                   )}
                   <button
+                    type="button"
                     onClick={() => {
                       if (!isCurrentNetworkPaused) {
-                        handleText(bulkText, "pasted text");
+                        void submit();
                       }
                     }}
-                    disabled={!bulkText.trim() || !submissionEnabled || isCurrentNetworkPaused}
+                    disabled={!bulkText.trim() || !submissionEnabled || isCurrentNetworkPaused || submitting}
                     className={cn(
-                      "inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-brand-700 disabled:opacity-50",
+                      "inline-flex h-9 items-center gap-2 rounded-lg bg-brand-600 px-5 text-sm font-bold text-white transition-colors hover:bg-brand-700 disabled:opacity-50",
                       isCurrentNetworkPaused && "cursor-not-allowed opacity-50 pointer-events-none"
                     )}
                   >
-                    <ClipboardPaste className="h-4 w-4" /> Parse &amp; add
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    Place Order
+                    {bulkText.trim() && !isCurrentNetworkPaused
+                      ? ` (${splitOrderLines(bulkText).filter((l) => !isHeaderLine(l)).length})`
+                      : ""}
                   </button>
                 </div>
               </div>
@@ -1696,6 +1862,59 @@ export default function SendOrderPage() {
       </Dialog>
 
       {/* Insufficient Balance Prompt Dialog */}
+      <Dialog
+        open={!!pendingDuplicates}
+        onClose={() => setPendingDuplicates(null)}
+        title="Duplicate Number(s) Found"
+      >
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+            <div className="text-xs space-y-1">
+              <p className="font-semibold text-sm">
+                {pendingDuplicates?.totalDuplicateCount ?? 0} duplicate entry(s) found.
+              </p>
+              <p>
+                Only 1 order per number is allowed. Duplicate entries will be removed, keeping the first occurrence.
+              </p>
+            </div>
+          </div>
+
+          <div className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex flex-wrap gap-2">
+              {pendingDuplicates?.duplicateNumbers.map((num) => (
+                <span
+                  key={num}
+                  className="inline-flex items-center rounded-lg border border-amber-300 bg-amber-100 px-2.5 py-1 font-mono text-xs font-bold text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-200"
+                >
+                  {num}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPendingDuplicates(null)}
+            >
+              Keep &amp; Edit
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={removeDuplicatesFromBulkText}
+              className="bg-brand-600 hover:bg-brand-700 text-white gap-1.5"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Remove Duplicates ({pendingDuplicates?.totalDuplicateCount ?? 0})
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+
       <Dialog
         open={!!insufficientBalanceModal}
         onClose={() => setInsufficientBalanceModal(null)}
