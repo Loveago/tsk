@@ -1847,16 +1847,29 @@ export default function SendOrderPage() {
                 </>
               )}
             </Button>
-            {pendingUnverified && pendingUnverified.verifiedItems.length > 0 && (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => confirmUnverifiedAddition(false)}
-                className="bg-brand-600 hover:bg-brand-700 text-white"
-              >
-                Remove Unverified &amp; Proceed ({pendingUnverified.verifiedItems.length})
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                await copyUnverifiedNumbers();
+                confirmUnverifiedAddition(false);
+              }}
+              className="gap-1.5 border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-200 dark:hover:bg-amber-500/25"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              <span>Copy &amp; Remove</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => confirmUnverifiedAddition(false)}
+              className="bg-brand-600 hover:bg-brand-700 text-white"
+            >
+              {pendingUnverified && pendingUnverified.verifiedItems.length > 0
+                ? `Remove Unverified & Proceed (${pendingUnverified.verifiedItems.length})`
+                : "Remove Unverified"}
+            </Button>
           </div>
         </div>
       </Dialog>
