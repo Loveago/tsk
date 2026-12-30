@@ -9,6 +9,7 @@ import {
 } from "@/lib/paystack";
 import { isStorefrontReference, verifyAndSettleStorefrontOrder } from "@/lib/storefront";
 import { isUssdReference, verifyAndSettleUssdOrder } from "@/lib/ussd";
+import { isResultsCheckerReference, verifyAndSettleResultsOrder } from "@/lib/results-checker";
 
 /**
  * Paystack webhook (charge.success). Authenticated by the HMAC-SHA512
@@ -183,6 +184,22 @@ export async function POST(request: NextRequest) {
         }),
       });
       return NextResponse.json({ received: true, settled: result.settled, orderId: result.orderId });
+    }
+
+    // Results Checker payment check
+    if (isResultsCheckerReference(reference)) {
+      const result = await verifyAndSettleResultsOrder(reference);
+      await recordAudit({
+        actorLabel: "paystack-webhook",
+        action: "results_checker.paystack_settled",
+        target: `results-order:${reference}`,
+        newValue: JSON.stringify({
+          reference,
+          settled: result.settled,
+          reason: result.reason,
+        }),
+      });
+      return NextResponse.json({ received: true, settled: result.settled });
     }
 
     // Signup registration fee check

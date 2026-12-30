@@ -1119,3 +1119,21 @@ model AffiliateWithdrawal {
   @@index([createdAt])
 }
 
+model ResultsCheckerOrder {
+  id              String    @id @default(cuid())
+  reference       String    @unique
+  packageType     String    // BECE | WASSCE | BOTH
+  packageLabel    String
+  phoneNumber     String
+  amount          Float
+  status          String    @default("PENDING") // PENDING | PAID | FAILED
+  paymentChannel  String?
+  gatewayResponse String?
+  paidAt          DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([phoneNumber])
+}
+

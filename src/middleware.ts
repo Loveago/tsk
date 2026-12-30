@@ -23,6 +23,7 @@ const LEGACY_STOREFRONT_DOMAINS = (
   .map((d) => d.trim().toLowerCase().replace(/^www\./, ""))
   .filter(Boolean);
 const ADMIN_CUSTOM_DOMAIN = (process.env.ADMIN_CUSTOM_DOMAIN || "data-deals.com").toLowerCase();
+const RESULTS_DOMAIN = (process.env.RESULTS_DOMAIN || "results.tskdatastore.com").toLowerCase();
 const MAIN_DOMAIN = (process.env.MAIN_DOMAIN || "tsk05.net").toLowerCase();
 const AFFILIATE_PORTAL_DOMAINS = (process.env.AFFILIATE_PORTAL_DOMAINS || "")
   .split(",")
@@ -118,6 +119,7 @@ export async function middleware(request: NextRequest) {
   const rawHost = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
   const host = rawHost.split(",")[0].trim().split(":")[0].toLowerCase();
   const isCustomDomain = host === ADMIN_CUSTOM_DOMAIN || host === `www.${ADMIN_CUSTOM_DOMAIN}`;
+  const isResultsDomain = host === RESULTS_DOMAIN || host === `www.${RESULTS_DOMAIN}`;
   const isStorefrontDomain =
     host === STOREFRONT_DOMAIN ||
     host === `www.${STOREFRONT_DOMAIN}` ||
@@ -134,7 +136,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/store/domain-resolve") ||
     pathname.startsWith("/_next");
   const isAffiliateDomain =
-    !skipAffCheck && !isCustomDomain && !isStorefrontDomain && !isMainDomain && Boolean(host)
+    !skipAffCheck && !isCustomDomain && !isResultsDomain && !isStorefrontDomain && !isMainDomain && Boolean(host)
       ? await checkIsAffiliateDomain(host, request.nextUrl.origin)
       : false;
 
@@ -157,7 +159,50 @@ export async function middleware(request: NextRequest) {
   }
 
   const isSellerCustomDomain =
-    Boolean(host) && !isAffiliateDomain && !isCustomDomain && !isStorefrontDomain && !isMainDomain && !isLocalhost;
+    Boolean(host) &&
+    !isAffiliateDomain &&
+    !isCustomDomain &&
+    !isResultsDomain &&
+    !isStorefrontDomain &&
+    !isMainDomain &&
+    !isLocalhost;
+
+  // ---------------------------------------------------------------------------
+  // 0. RESULTS CHECKER SUBDOMAIN ROUTING (results.tskdatastore.com)
+  // ---------------------------------------------------------------------------
+  if (isResultsDomain) {
+    if (pathname.startsWith("/admin") || pathname.startsWith("/dashboard")) {
+      return NextResponse.redirect(`https://${MAIN_DOMAIN}/login`);
+    }
+
+    if (
+      pathname.startsWith("/api") ||
+      pathname.startsWith("/_next") ||
+      pathname.includes(".")
+    ) {
+      return NextResponse.next();
+    }
+
+    if (pathname === "/results" || pathname === "/results/") {
+      const cleanUrl = request.nextUrl.clone();
+      cleanUrl.pathname = "/";
+      return NextResponse.redirect(cleanUrl);
+    }
+
+    if (pathname.startsWith("/results/")) {
+      const cleanUrl = request.nextUrl.clone();
+      cleanUrl.pathname = pathname.replace(/^\/results/, "") || "/";
+      return NextResponse.redirect(cleanUrl);
+    }
+
+    const url = request.nextUrl.clone();
+    if (pathname === "/" || pathname === "") {
+      url.pathname = "/results";
+    } else {
+      url.pathname = `/results${pathname}`;
+    }
+    return NextResponse.rewrite(url);
+  }
 
   // ---------------------------------------------------------------------------
   // 1. DEDICATED ADMIN CUSTOM DOMAIN ROUTING (data-deals.com)
