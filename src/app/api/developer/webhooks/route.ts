@@ -12,10 +12,22 @@ const webhookUpdateSchema = z.object({
   id: z.string().optional(),
   name: z.string().trim().max(60).optional().nullable(),
   credentialId: z.string().optional().nullable(),
-  url: z.string().url("Enter a valid webhook URL (must start with http:// or https://)"),
+  url: z
+    .string()
+    .trim()
+    .url("Enter a valid webhook URL (must start with http:// or https://)")
+    .refine(
+      (val) => /^https?:\/\//i.test(val),
+      "Webhook URL must start with http:// or https://"
+    ),
   events: z.array(z.string()).min(1, "Select at least one event"),
   active: z.boolean().default(true),
   rotateSecret: z.boolean().optional(),
+  secret: z
+    .string()
+    .trim()
+    .regex(/^whsec_[a-f0-9]{32,96}$/i, "Invalid webhook secret format")
+    .optional(),
 });
 
 function formatWebhookRow(w: any) {
@@ -93,7 +105,9 @@ export async function POST(request: NextRequest) {
     }
 
     let newSecret: string | null = null;
-    if (!webhook || input.rotateSecret) {
+    if (!webhook) {
+      newSecret = input.secret || `whsec_${randomBytes(24).toString("hex")}`;
+    } else if (input.rotateSecret) {
       newSecret = `whsec_${randomBytes(24).toString("hex")}`;
     }
 

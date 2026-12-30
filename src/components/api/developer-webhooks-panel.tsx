@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Play, Plus, Trash2, Globe, Key } from "lucide-react";
+import { Play, Plus, Trash2, Globe, Key, Copy, Check, RefreshCw, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/shared";
 import { StatusBadge } from "@/components/status-badge";
@@ -30,6 +30,19 @@ const ALL_EVENTS = [
   { id: "report.not_received.resolved", label: "report.not_received.resolved", desc: "Triggered when report is resolved, rejected, or refunded" },
 ];
 
+function generateClientSecret(): string {
+  const bytes = new Uint8Array(24);
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `whsec_${hex}`;
+}
+
 export function DeveloperWebhooksPanel() {
   const { toast } = useToast();
   const [loading, setLoading] = React.useState(true);
@@ -42,27 +55,53 @@ export function DeveloperWebhooksPanel() {
   const [credentialId, setCredentialId] = React.useState<string>("");
   const [active, setActive] = React.useState(true);
   const [selectedEvents, setSelectedEvents] = React.useState<string[]>(DEFAULT_EVENTS);
+  const [draftSecret, setDraftSecret] = React.useState<string>("");
 
   const [saving, setSaving] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [confirmRotate, setConfirmRotate] = React.useState(false);
   const [testing, setTesting] = React.useState(false);
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
   const [newSecretAlert, setNewSecretAlert] = React.useState<string | null>(null);
+  const [copiedSecret, setCopiedSecret] = React.useState<"banner" | "draft" | null>(null);
+  const [formError, setFormError] = React.useState<string | null>(null);
+
+  const copyText = React.useCallback(
+    async (value: string, which: "banner" | "draft") => {
+      try {
+        await navigator.clipboard.writeText(value);
+        setCopiedSecret(which);
+        toast("Webhook secret copied to clipboard", "success");
+        setTimeout(() => setCopiedSecret((prev) => (prev === which ? null : prev)), 2000);
+      } catch {
+        toast("Select and copy the secret manually", "info");
+      }
+    },
+    [toast]
+  );
 
   const applyFormFromWebhook = React.useCallback((hook: any | null) => {
+    setFormError(null);
+    setConfirmDelete(false);
+    setConfirmRotate(false);
     if (!hook) {
       setName("");
       setUrl("");
       setCredentialId("");
       setActive(true);
       setSelectedEvents(DEFAULT_EVENTS);
+      setDraftSecret("");
       return;
     }
     setName(hook.name || "");
     setUrl(hook.url || "");
     setCredentialId(hook.credentialId || "");
     setActive(Boolean(hook.active));
-    setSelectedEvents(hook.events || DEFAULT_EVENTS);
+    setSelectedEvents(
+      Array.isArray(hook.events) && hook.events.length > 0 ? hook.events : DEFAULT_EVENTS
+    );
+    setDraftSecret("");
   }, []);
 
   const load = React.useCallback(
@@ -73,7 +112,10 @@ export function DeveloperWebhooksPanel() {
           fetch("/api/developer/webhooks"),
           fetch("/api/developer/credentials").catch(() => null),
         ]);
-        const whJson = await whRes.json();
+        const whJson = await whRes.json().catch(() => ({}));
+        if (!whRes.ok) {
+          toast(whJson.error ?? "Failed to load webhook settings", "error");
+        }
         const list: any[] = Array.isArray(whJson.webhooks)
           ? whJson.webhooks
           : whJson.webhook
@@ -82,7 +124,7 @@ export function DeveloperWebhooksPanel() {
         setWebhooks(list);
 
         if (credRes && credRes.ok) {
-          const credJson = await credRes.json();
+          const credJson = await credRes.json().catch(() => ({}));
           setCredentials(Array.isArray(credJson.credentials) ? credJson.credentials : []);
         }
 
@@ -114,7 +156,8 @@ export function DeveloperWebhooksPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selectedWebhook = selectedId && selectedId !== "NEW" ? webhooks.find((w) => w.id === selectedId) || null : null;
+  const selectedWebhook =
+    selectedId && selectedId !== "NEW" ? webhooks.find((w) => w.id === selectedId) || null : null;
 
   const handleSelectWebhook = (hook: any) => {
     setSelectedId(hook.id);
@@ -126,16 +169,37 @@ export function DeveloperWebhooksPanel() {
     applyFormFromWebhook(null);
   };
 
+  const handleGenerateDraftSecret = () => {
+    const generated = generateClientSecret();
+    setDraftSecret(generated);
+    setFormError(null);
+    toast("Secret generated — save the webhook to activate it", "info");
+  };
+
   const handleSave = async (rotateSecret = false) => {
-    if (!url.trim() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
-      toast("Please enter a valid http:// or https:// URL", "error");
+    setFormError(null);
+    const trimmedUrl = url.trim();
+
+    if (!trimmedUrl || !/^https?:\/\//i.test(trimmedUrl)) {
+      const msg = "Please enter a valid http:// or https:// endpoint URL.";
+      setFormError(msg);
+      toast(msg, "error");
       return;
     }
 
-    if (
-      rotateSecret &&
-      !confirm("Rotating this secret will invalidate the current webhook secret immediately. Continue?")
-    ) {
+    try {
+      new URL(trimmedUrl);
+    } catch {
+      const msg = "Endpoint URL is invalid. Example: https://yourwebsite.com/api/webhooks/tskconnect";
+      setFormError(msg);
+      toast(msg, "error");
+      return;
+    }
+
+    if (selectedEvents.length === 0) {
+      const msg = "Select at least one event type to subscribe to.";
+      setFormError(msg);
+      toast(msg, "error");
       return;
     }
 
@@ -146,18 +210,25 @@ export function DeveloperWebhooksPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(selectedWebhook ? { id: selectedWebhook.id } : {}),
+          ...(selectedWebhook ? {} : draftSecret ? { secret: draftSecret } : {}),
           name: name.trim() || null,
           credentialId: credentialId || null,
-          url: url.trim(),
+          url: trimmedUrl,
           events: selectedEvents,
           active,
           rotateSecret,
         }),
       });
 
-      const json = await res.json();
+      const contentType = res.headers.get("content-type") || "";
+      const json = contentType.includes("application/json")
+        ? await res.json().catch(() => ({}))
+        : {};
+
       if (!res.ok) {
-        toast(json.error ?? "Failed to save webhook", "error");
+        const msg = json.error ?? `Failed to save webhook (HTTP ${res.status})`;
+        setFormError(msg);
+        toast(msg, "error");
         return;
       }
 
@@ -165,10 +236,21 @@ export function DeveloperWebhooksPanel() {
         setNewSecretAlert(json.newSecret);
       }
 
-      toast("Webhook configuration saved", "success");
+      setConfirmRotate(false);
+      setDraftSecret("");
+      toast(
+        rotateSecret
+          ? "New webhook secret generated and saved"
+          : selectedWebhook
+          ? "Webhook changes saved"
+          : "Webhook created successfully",
+        "success"
+      );
       await load(json.webhook?.id ?? null);
-    } catch {
-      toast("Error saving webhook configuration", "error");
+    } catch (err: any) {
+      const msg = err?.message || "Error saving webhook configuration";
+      setFormError(msg);
+      toast(msg, "error");
     } finally {
       setSaving(false);
     }
@@ -176,22 +258,26 @@ export function DeveloperWebhooksPanel() {
 
   const handleDelete = async () => {
     if (!selectedWebhook) return;
-    if (!confirm(`Delete webhook "${selectedWebhook.name || selectedWebhook.url}"?`)) return;
-
     setDeleting(true);
+    setFormError(null);
     try {
       const res = await fetch(`/api/developer/webhooks?id=${encodeURIComponent(selectedWebhook.id)}`, {
         method: "DELETE",
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast(json.error ?? "Failed to delete webhook", "error");
+        const msg = json.error ?? "Failed to delete webhook";
+        setFormError(msg);
+        toast(msg, "error");
         return;
       }
+      setConfirmDelete(false);
       toast("Webhook deleted", "success");
       await load(null);
     } catch {
-      toast("Error deleting webhook", "error");
+      const msg = "Error deleting webhook";
+      setFormError(msg);
+      toast(msg, "error");
     } finally {
       setDeleting(false);
     }
@@ -206,7 +292,7 @@ export function DeveloperWebhooksPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ webhookId: selectedWebhook.id }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         toast(json.error ?? "Test delivery failed", "error");
         return;
@@ -236,7 +322,7 @@ export function DeveloperWebhooksPanel() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ deliveryId }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (json.success) {
         toast("Webhook delivery succeeded on retry!", "success");
       } else {
@@ -251,11 +337,9 @@ export function DeveloperWebhooksPanel() {
   };
 
   const toggleEvent = (eventId: string) => {
-    if (selectedEvents.includes(eventId)) {
-      setSelectedEvents(selectedEvents.filter((e) => e !== eventId));
-    } else {
-      setSelectedEvents([...selectedEvents, eventId]);
-    }
+    setSelectedEvents((prev) =>
+      prev.includes(eventId) ? prev.filter((e) => e !== eventId) : [...prev, eventId]
+    );
   };
 
   if (loading) {
@@ -271,21 +355,45 @@ export function DeveloperWebhooksPanel() {
       {/* Secret notice banner if just generated */}
       {newSecretAlert && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-5 dark:border-emerald-800 dark:bg-emerald-950/20">
-          <div className="flex items-start justify-between gap-4">
-            <div>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
                 New Webhook Secret Generated
               </p>
               <p className="mt-1 text-xs text-slate-700 dark:text-slate-300">
-                Use this secret to verify <code className="font-mono">X-Tskconnect-Signature</code> headers on incoming webhooks:
+                Use this secret to verify <code className="font-mono">X-Tskconnect-Signature</code> headers on incoming webhooks. Store it securely now:
               </p>
-              <code className="mt-2 block rounded-xl bg-slate-950 p-3 font-mono text-xs font-bold text-emerald-400 select-all">
+              <code className="mt-2 block break-all rounded-xl bg-slate-950 p-3 font-mono text-xs font-bold text-emerald-400 select-all">
                 {newSecretAlert}
               </code>
             </div>
-            <Button size="sm" variant="outline" onClick={() => setNewSecretAlert(null)}>
-              Dismiss
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => copyText(newSecretAlert, "banner")}
+                className="gap-1.5"
+              >
+                {copiedSecret === "banner" ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" /> Copy
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setNewSecretAlert(null)}
+              >
+                Dismiss
+              </Button>
+            </div>
           </div>
         </div>
       )}
@@ -302,7 +410,13 @@ export function DeveloperWebhooksPanel() {
             </p>
           </div>
           {webhooks.length < 10 && (
-            <Button size="sm" variant="outline" onClick={handleStartNew} className="gap-1.5 text-xs">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleStartNew}
+              className="gap-1.5 text-xs"
+            >
               <Plus className="h-3.5 w-3.5" /> Add Webhook
             </Button>
           )}
@@ -345,20 +459,30 @@ export function DeveloperWebhooksPanel() {
       </div>
 
       {/* Configuration Card */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleSave(false);
+        }}
+        noValidate
+        className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+      >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4 dark:border-slate-800">
           <div>
             <h2 className="text-base font-bold tracking-tight">
-              {selectedWebhook ? `Edit Webhook${selectedWebhook.name ? `: ${selectedWebhook.name}` : ""}` : "Add New Webhook"}
+              {selectedWebhook
+                ? `Edit Webhook${selectedWebhook.name ? `: ${selectedWebhook.name}` : ""}`
+                : "Add New Webhook"}
             </h2>
             <p className="text-xs text-slate-500">
               Receive real-time HTTP POST notifications whenever an order status changes.
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {selectedWebhook?.url && (
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleTest}
@@ -370,20 +494,44 @@ export function DeveloperWebhooksPanel() {
               </Button>
             )}
             {selectedWebhook && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="gap-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete
-              </Button>
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleDelete}
+                    disabled={deleting}
+                    className="bg-red-600 text-white hover:bg-red-700"
+                  >
+                    {deleting ? <Spinner className="h-3.5 w-3.5" /> : "Confirm Delete"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={deleting}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={deleting}
+                  className="gap-1 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete
+                </Button>
+              )
             )}
             <Button
+              type="submit"
               size="sm"
-              onClick={() => handleSave(false)}
               disabled={saving}
               className="bg-blue-600 text-white hover:bg-blue-700"
             >
@@ -391,6 +539,13 @@ export function DeveloperWebhooksPanel() {
             </Button>
           </div>
         </div>
+
+        {formError && (
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
 
         <div className="mt-5 space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -431,7 +586,7 @@ export function DeveloperWebhooksPanel() {
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                 Endpoint URL (HTTPS recommended)
               </label>
-              <label className="flex items-center gap-2 text-xs text-slate-500 cursor-pointer">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-500">
                 <input
                   type="checkbox"
                   checked={active}
@@ -445,8 +600,11 @@ export function DeveloperWebhooksPanel() {
               type="url"
               placeholder="https://yourwebsite.com/api/webhooks/tskconnect"
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-mono text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (formError) setFormError(null);
+              }}
+              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
 
@@ -461,7 +619,6 @@ export function DeveloperWebhooksPanel() {
                 return (
                   <label
                     key={ev.id}
-                    onClick={() => toggleEvent(ev.id)}
                     className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 transition ${
                       checked
                         ? "border-blue-500 bg-blue-50/40 dark:border-blue-500/30 dark:bg-blue-950/20"
@@ -471,7 +628,10 @@ export function DeveloperWebhooksPanel() {
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => {}}
+                      onChange={() => {
+                        toggleEvent(ev.id);
+                        if (formError) setFormError(null);
+                      }}
                       className="mt-0.5 rounded border-slate-300 text-blue-600"
                     />
                     <div>
@@ -485,32 +645,112 @@ export function DeveloperWebhooksPanel() {
           </div>
 
           {/* Secret & Rotation */}
-          {selectedWebhook && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4 dark:bg-slate-800/60 text-xs">
+          {selectedWebhook ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-4 text-xs dark:bg-slate-800/60">
               <div>
                 <p className="font-semibold text-slate-700 dark:text-slate-300">Signing Secret</p>
                 <p className="mt-0.5 font-mono text-slate-500">{selectedWebhook.secretMasked || "Configured"}</p>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => handleSave(true)}
-                disabled={saving}
-                className="text-xs"
-              >
-                Regenerate Secret
-              </Button>
+              {confirmRotate ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                    Old secret stops working immediately.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => handleSave(true)}
+                    disabled={saving}
+                    className="bg-amber-600 text-xs text-white hover:bg-amber-700"
+                  >
+                    {saving ? <Spinner className="h-3.5 w-3.5" /> : "Confirm Rotate"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConfirmRotate(false)}
+                    disabled={saving}
+                    className="text-xs"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setConfirmRotate(true)}
+                  disabled={saving}
+                  className="gap-1.5 text-xs"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Regenerate Secret
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-xs dark:bg-slate-800/60">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-slate-700 dark:text-slate-300">Signing Secret</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {draftSecret
+                      ? "Generated! Copy it now — it will be saved when you click Create Webhook."
+                      : "A signing secret is auto-generated on save, or click Generate Secret to preview it now."}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {draftSecret && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => copyText(draftSecret, "draft")}
+                      className="gap-1.5 text-xs"
+                    >
+                      {copiedSecret === "draft" ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" /> Copy
+                        </>
+                      )}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleGenerateDraftSecret}
+                    disabled={saving}
+                    className="gap-1.5 text-xs"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {draftSecret ? "Regenerate Secret" : "Generate Secret"}
+                  </Button>
+                </div>
+              </div>
+              {draftSecret && (
+                <code className="block break-all rounded-lg bg-slate-950 px-3 py-2 font-mono text-xs font-bold text-emerald-400 select-all">
+                  {draftSecret}
+                </code>
+              )}
             </div>
           )}
         </div>
-      </div>
+      </form>
 
       {/* Deliveries Table */}
       <div className="rounded-2xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
         <div className="border-b border-slate-100 p-5 dark:border-slate-800">
           <h3 className="text-sm font-bold">Recent Webhook Deliveries</h3>
           <p className="text-xs text-slate-500">
-            History of HTTP dispatches and response statuses{selectedWebhook ? ` for ${selectedWebhook.name || selectedWebhook.url}` : ""}.
+            History of HTTP dispatches and response statuses
+            {selectedWebhook ? ` for ${selectedWebhook.name || selectedWebhook.url}` : ""}.
           </p>
         </div>
 
@@ -547,7 +787,13 @@ export function DeveloperWebhooksPanel() {
                     </td>
                     <td className="py-3 px-3 font-mono">
                       {d.statusCode ? (
-                        <span className={d.statusCode >= 200 && d.statusCode < 300 ? "text-emerald-600 font-bold" : "text-red-500 font-bold"}>
+                        <span
+                          className={
+                            d.statusCode >= 200 && d.statusCode < 300
+                              ? "font-bold text-emerald-600"
+                              : "font-bold text-red-500"
+                          }
+                        >
                           {d.statusCode}
                         </span>
                       ) : (
@@ -560,7 +806,7 @@ export function DeveloperWebhooksPanel() {
                     <td className="py-3 px-3 text-slate-500">
                       {d.attempt} / {d.maxAttempts}
                     </td>
-                    <td className="py-3 px-3 text-slate-500 whitespace-nowrap">
+                    <td className="whitespace-nowrap py-3 px-3 text-slate-500">
                       {formatDateTime(d.createdAt)}
                     </td>
                     <td className="py-3 pl-3 pr-5 text-right">
