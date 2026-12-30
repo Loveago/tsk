@@ -71,7 +71,9 @@ export default function AdminUssdPage() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [webhookUrl, setWebhookUrl] = useState("https://tsk05.net/api/ussd/nalo");
+  const [moolreWebhookUrl, setMoolreWebhookUrl] = useState("https://tsk05.net/api/ussd/moolre");
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedMoolreUrl, setCopiedMoolreUrl] = useState(false);
 
   const [settings, setSettings] = useState<UssdSettings>({
     enabled: false,
@@ -102,6 +104,7 @@ export default function AdminUssdPage() {
         const sJson = await sRes.json();
         setSettings(sJson.settings);
         if (sJson.webhookUrl) setWebhookUrl(sJson.webhookUrl);
+        if (sJson.moolreWebhookUrl) setMoolreWebhookUrl(sJson.moolreWebhookUrl);
       }
       if (pRes.ok) {
         const pJson = await pRes.json();
@@ -214,6 +217,13 @@ export default function AdminUssdPage() {
     setTimeout(() => setCopiedUrl(false), 2000);
   };
 
+  const handleCopyMoolreUrl = () => {
+    navigator.clipboard.writeText(moolreWebhookUrl);
+    setCopiedMoolreUrl(true);
+    toast("Moolre webhook URL copied!", "success");
+    setTimeout(() => setCopiedMoolreUrl(false), 2000);
+  };
+
   const filteredRows = useMemo(
     () => rows.filter((r) => r.network === activeNet),
     [rows, activeNet]
@@ -298,16 +308,40 @@ export default function AdminUssdPage() {
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Input
-              readOnly
-              value={webhookUrl}
-              className="font-mono text-xs bg-slate-50 dark:bg-slate-900"
-            />
-            <Button variant="outline" onClick={handleCopyUrl} className="gap-1.5 shrink-0">
-              {copiedUrl ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
-              {copiedUrl ? "Copied" : "Copy URL"}
-            </Button>
+          <div className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Nalo Solutions Webhook URL (POST)
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Input
+                  readOnly
+                  value={webhookUrl}
+                  className="font-mono text-xs bg-slate-50 dark:bg-slate-900"
+                />
+                <Button variant="outline" onClick={handleCopyUrl} className="gap-1.5 shrink-0">
+                  {copiedUrl ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+                  {copiedUrl ? "Copied" : "Copy URL"}
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Moolre Webhook URL (POST)
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <Input
+                  readOnly
+                  value={moolreWebhookUrl}
+                  className="font-mono text-xs bg-slate-50 dark:bg-slate-900"
+                />
+                <Button variant="outline" onClick={handleCopyMoolreUrl} className="gap-1.5 shrink-0">
+                  {copiedMoolreUrl ? <Check className="h-4 w-4 text-emerald-500" /> : <Copy className="h-4 w-4" />}
+                  {copiedMoolreUrl ? "Copied" : "Copy URL"}
+                </Button>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

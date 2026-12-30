@@ -291,14 +291,21 @@ async function launchPaystackMomoPrompt(ussdOrderId: string) {
 /**
  * Main Nalo Solutions USSD state machine handler.
  */
-export async function handleNaloUssdRequest(input: NaloWebhookInput): Promise<NaloWebhookOutput> {
+export async function handleNaloUssdRequest(
+  input: NaloWebhookInput,
+  options?: { skipUserIdCheck?: boolean }
+): Promise<NaloWebhookOutput> {
   const settings = await getUssdSettings();
 
   if (!settings.enabled) {
     return reply(input, "Service temporarily unavailable. Please try again later.", false);
   }
 
-  if (settings.naloUserId && String(input.USERID || "").trim() !== settings.naloUserId) {
+  if (
+    !options?.skipUserIdCheck &&
+    settings.naloUserId &&
+    String(input.USERID || "").trim() !== settings.naloUserId
+  ) {
     return reply(input, "Unauthorized request.", false);
   }
 

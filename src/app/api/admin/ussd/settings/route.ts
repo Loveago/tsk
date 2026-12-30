@@ -10,6 +10,7 @@ export async function GET() {
     return NextResponse.json({
       settings,
       webhookUrl: "https://tsk05.net/api/ussd/nalo",
+      moolreWebhookUrl: "https://tsk05.net/api/ussd/moolre",
     });
   } catch (err) {
     return handleRouteError(err);
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       settings,
       webhookUrl: "https://tsk05.net/api/ussd/nalo",
+      moolreWebhookUrl: "https://tsk05.net/api/ussd/moolre",
     });
   } catch (err) {
     return handleRouteError(err);
