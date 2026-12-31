@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { reconcileUnsettledStorefrontOrders } from "@/lib/storefront";
+import { reconcilePendingUssdOrders } from "@/lib/ussd";
 
 /**
  * Scheduled cron / periodic background worker:
- * Finds any storefront order from the last 48 hours that hasn't been settled
+ * Finds any storefront or USSD order from the last 48 hours that hasn't been settled
  * (e.g. buyer closed their browser before redirect, webhook delivery failed, or network dropped).
  * Automatically queries Paystack to verify if the payment was actually completed.
  * If verified, it settles the order, creates the Tskconnect admin order with status PENDING,
@@ -14,11 +15,18 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const hours = Math.min(168, Math.max(1, parseInt(url.searchParams.get("hours") || "48", 10) || 48));
 
-    const result = await reconcileUnsettledStorefrontOrders(hours);
+    const [result, ussd] = await Promise.all([
+      reconcileUnsettledStorefrontOrders(hours),
+      reconcilePendingUssdOrders(hours).catch((err) => {
+        console.error("USSD reconciliation error:", err);
+        return { checked: 0, settled: 0, failed: 0, errors: 1 };
+      }),
+    ]);
 
     return NextResponse.json({
       success: true,
       ...result,
+      ussd,
       timestamp: new Date().toISOString(),
     });
   } catch (err: any) {

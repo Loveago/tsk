@@ -274,6 +274,13 @@ async function launchPaystackMomoPrompt(ussdOrderId: string) {
         paystackResponse: res as any,
       },
     });
+
+    // Follow-up verification checks in case Paystack webhook proxy doesn't forward USSD-* events
+    if (res.status === "pay_offline" || res.status === "pending") {
+      scheduleUssdSettlementChecks(order.reference);
+    } else if (res.status === "success") {
+      void verifyAndSettleUssdOrder(order.reference).catch(() => undefined);
+    }
   } catch (err: any) {
     console.error("[USSD Paystack Charge Error]", ussdOrderId, err?.message || err);
     await prisma.ussdOrder
@@ -688,4 +695,76 @@ export async function verifyAndSettleUssdOrder(
   }
 
   return { settled: true, orderId: createdOrder.id };
+}
+
+function scheduleUssdSettlementChecks(reference: string) {
+  const delaysMs = [15_000, 35_000, 65_000, 120_000];
+  let stopped = false;
+
+  for (const delay of delaysMs) {
+    const timer = setTimeout(async () => {
+      if (stopped) return;
+      try {
+        const result = await verifyAndSettleUssdOrder(reference);
+        if (result.settled || result.reason === "already_settled") {
+          stopped = true;
+        }
+      } catch {
+        // cron reconciliation will retry
+      }
+    }, delay);
+    if (typeof (timer as any).unref === "function") {
+      (timer as any).unref();
+    }
+  }
+}
+
+/**
+ * Reconciles any PENDING USSD orders from the last `hours` against Paystack.
+ * Ensures paid USSD orders are always settled into Orders even if the webhook
+ * proxy does not forward USSD-* references.
+ */
+export async function reconcilePendingUssdOrders(hours = 24): Promise<{
+  checked: number;
+  settled: number;
+  failed: number;
+  errors: number;
+}> {
+  const since = new Date(Date.now() - hours * 60 * 60 * 1000);
+  const staleCutoff = new Date(Date.now() - 10 * 60 * 1000);
+
+  const pending = await prisma.ussdOrder.findMany({
+    where: {
+      paymentStatus: "PENDING",
+      createdAt: { gte: since },
+    },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
+
+  let settled = 0;
+  let failed = 0;
+  let errors = 0;
+
+  for (const row of pending) {
+    try {
+      const res = await verifyAndSettleUssdOrder(row.reference);
+      if (res.settled) {
+        settled++;
+      } else if (
+        (res.reason === "paystack_status_failed" || res.reason === "paystack_status_abandoned") &&
+        row.createdAt < staleCutoff
+      ) {
+        await prisma.ussdOrder.update({
+          where: { id: row.id },
+          data: { paymentStatus: "FAILED" },
+        });
+        failed++;
+      }
+    } catch {
+      errors++;
+    }
+  }
+
+  return { checked: pending.length, settled, failed, errors };
 }
