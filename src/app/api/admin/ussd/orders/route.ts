@@ -7,30 +7,40 @@ import { USSD_NETWORK_META, type UssdNetworkCode } from "@/lib/ussd";
 export async function GET(request: NextRequest) {
   try {
     await requireAdmin();
-    const q = (request.nextUrl.searchParams.get("q") || "").trim();
+    const { searchParams } = request.nextUrl;
+    const q = (searchParams.get("q") || "").trim();
+    const status = (searchParams.get("status") || "").trim().toUpperCase();
+    const page = Math.max(1, Number(searchParams.get("page") ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(5, Number(searchParams.get("pageSize") ?? 20) || 20));
 
-    const where = q
-      ? {
-          OR: [
-            { reference: { contains: q, mode: "insensitive" as const } },
-            { msisdn: { contains: q } },
-            { payerPhone: { contains: q } },
-            { recipientPhone: { contains: q } },
-            { displayLabel: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
-      : undefined;
+    const where: Record<string, unknown> = {};
+    if (status && ["PAID", "PENDING", "FAILED"].includes(status)) {
+      where.paymentStatus = status;
+    }
+    if (q) {
+      where.OR = [
+        { reference: { contains: q, mode: "insensitive" as const } },
+        { msisdn: { contains: q } },
+        { payerPhone: { contains: q } },
+        { recipientPhone: { contains: q } },
+        { displayLabel: { contains: q, mode: "insensitive" as const } },
+      ];
+    }
 
-    const orders = await prisma.ussdOrder.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: 100,
-      include: {
-        order: {
-          select: { id: true, status: true },
+    const [total, orders] = await Promise.all([
+      prisma.ussdOrder.count({ where }),
+      prisma.ussdOrder.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include: {
+          order: {
+            select: { id: true, status: true },
+          },
         },
-      },
-    });
+      }),
+    ]);
 
     return NextResponse.json({
       orders: orders.map((o) => ({
@@ -52,6 +62,10 @@ export async function GET(request: NextRequest) {
         orderStatus: o.order?.status ?? null,
         createdAt: o.createdAt.toISOString(),
       })),
+      total,
+      page,
+      pageSize,
+      pages: Math.max(1, Math.ceil(total / pageSize)),
     });
   } catch (err) {
     return handleRouteError(err);

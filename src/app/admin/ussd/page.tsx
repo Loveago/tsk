@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import Link from "next/link";
 import {
   Phone,
   Copy,
@@ -40,25 +41,6 @@ interface UssdPricingRow {
   sortOrder: number;
 }
 
-interface UssdOrderRow {
-  id: string;
-  reference: string;
-  msisdn: string;
-  payerPhone: string;
-  payerProvider: string;
-  recipientPhone: string;
-  network: string;
-  colorLabel: string;
-  displayLabel: string;
-  gbAmount: number;
-  amountGHS: number;
-  feeGHS: number;
-  totalGHS: number;
-  paymentStatus: string;
-  orderId: number | null;
-  orderStatus: string | null;
-  createdAt: string;
-}
 
 type NetTab = "MTN" | "TELECEL" | "AIRTELTIGO";
 
@@ -89,16 +71,14 @@ export default function AdminUssdPage() {
   const [savingPrices, setSavingPrices] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const [orders, setOrders] = useState<UssdOrderRow[]>([]);
-  const [orderQuery, setOrderQuery] = useState("");
-  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersTotal, setOrdersTotal] = useState<number>(0);
 
   const loadAll = async () => {
     try {
       const [sRes, pRes, oRes] = await Promise.all([
         fetch("/api/admin/ussd/settings"),
         fetch("/api/admin/ussd/pricing"),
-        fetch("/api/admin/ussd/orders"),
+        fetch("/api/admin/ussd/orders?page=1&pageSize=5"),
       ]);
       if (sRes.ok) {
         const sJson = await sRes.json();
@@ -112,7 +92,7 @@ export default function AdminUssdPage() {
       }
       if (oRes.ok) {
         const oJson = await oRes.json();
-        setOrders(oJson.orders || []);
+        setOrdersTotal(oJson.total ?? (oJson.orders?.length || 0));
       }
     } catch {
       toast("Failed to load USSD configuration.", "error");
@@ -125,22 +105,6 @@ export default function AdminUssdPage() {
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const loadOrders = async (q = orderQuery) => {
-    setLoadingOrders(true);
-    try {
-      const url = q.trim()
-        ? `/api/admin/ussd/orders?q=${encodeURIComponent(q.trim())}`
-        : "/api/admin/ussd/orders";
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = await res.json();
-        setOrders(json.orders || []);
-      }
-    } finally {
-      setLoadingOrders(false);
-    }
-  };
 
   const handleToggleMaster = async () => {
     const next = !settings.enabled;
@@ -294,6 +258,27 @@ export default function AdminUssdPage() {
           <Power className="h-4 w-4" />
           {settings.enabled ? "USSD ON — Click to Disable" : "USSD OFF — Click to Enable"}
         </Button>
+      </div>
+
+      {/* Top Navigation Tabs */}
+      <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 text-xs font-semibold dark:border-white/10 dark:bg-white/5">
+        <Link
+          href="/admin/ussd"
+          className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-white shadow-sm"
+        >
+          <SettingsIcon className="h-3.5 w-3.5" />
+          Settings &amp; Pricing
+        </Link>
+        <Link
+          href="/admin/ussd/orders"
+          className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-slate-500 transition hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+        >
+          <ListOrdered className="h-3.5 w-3.5" />
+          USSD Orders
+          <span className="ml-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+            {ordersTotal}
+          </span>
+        </Link>
       </div>
 
       {/* Endpoint & Settings Card */}
@@ -593,86 +578,6 @@ export default function AdminUssdPage() {
               </tbody>
             </table>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Recent USSD Orders */}
-      <Card className="rounded-2xl border border-slate-200 dark:border-slate-800">
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <CardTitle className="text-base font-bold flex items-center gap-2">
-              <ListOrdered className="h-4 w-4 text-blue-500" />
-              USSD Orders
-            </CardTitle>
-            <CardDescription>Recent orders initiated via the Nalo USSD shortcode.</CardDescription>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <Input
-                value={orderQuery}
-                onChange={(e) => setOrderQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && loadOrders(orderQuery)}
-                placeholder="Search ref or phone..."
-                className="h-8 pl-8 w-48 text-xs"
-              />
-            </div>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => loadOrders(orderQuery)}
-              disabled={loadingOrders}
-              className="h-8 gap-1 text-xs"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingOrders ? "animate-spin" : ""}`} />
-              Refresh
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="p-0">
-          {orders.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">No USSD orders yet.</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-y border-slate-200 dark:border-slate-800 text-[11px] uppercase">
-                  <tr>
-                    <th className="py-2.5 px-3">Ref</th>
-                    <th className="py-2.5 px-3">Dialer / Payer</th>
-                    <th className="py-2.5 px-3">Recipient</th>
-                    <th className="py-2.5 px-3">Item</th>
-                    <th className="py-2.5 px-3">Base / Charged</th>
-                    <th className="py-2.5 px-3">Payment</th>
-                    <th className="py-2.5 px-3">Order</th>
-                    <th className="py-2.5 px-3">Date</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {orders.map((o) => (
-                    <tr key={o.id}>
-                      <td className="py-2.5 px-3 font-mono font-bold">{o.reference}</td>
-                      <td className="py-2.5 px-3 font-mono">{o.payerPhone}</td>
-                      <td className="py-2.5 px-3 font-mono">{o.recipientPhone}</td>
-                      <td className="py-2.5 px-3">
-                        {o.colorLabel} · {o.displayLabel}
-                      </td>
-                      <td className="py-2.5 px-3 font-mono">
-                        {o.amountGHS.toFixed(2)} /{" "}
-                        <span className="font-bold">{o.totalGHS.toFixed(2)}</span>
-                      </td>
-                      <td className="py-2.5 px-3 font-bold">{o.paymentStatus}</td>
-                      <td className="py-2.5 px-3 font-mono">
-                        {o.orderId ? `#${o.orderId} (${o.orderStatus})` : "—"}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-500">
-                        {new Date(o.createdAt).toLocaleString()}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
         </CardContent>
       </Card>
     </div>
