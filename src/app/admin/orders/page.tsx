@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/toast";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Layers, Search, Store, RefreshCw, Activity, Pause, Play, Clock, Code2, FileSpreadsheet, FileText, ShieldAlert, RotateCcw, AlertTriangle, UserCheck } from "lucide-react";
+import { Layers, Search, Store, RefreshCw, Activity, Pause, Play, Clock, Code2, FileSpreadsheet, FileText, ShieldAlert, RotateCcw, AlertTriangle, UserCheck, Smartphone } from "lucide-react";
 import { downloadBase64 } from "@/components/batches/batch-ui";
 import { ClickyfiedBatchDispatchButton } from "@/components/admin/clickyfied-batch-dispatch-button";
 import { useAutoRefresh } from "@/hooks/use-auto-refresh";
@@ -30,7 +30,7 @@ const STOREFRONT_STATUSES = ["PENDING", "PROCESSING", "COMPLETED", "AWAITING_PAY
 const selectCls =
   "h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition focus:border-brand-500 placeholder:text-slate-400 dark:border-white/10 dark:bg-[#0d1526] dark:text-slate-100 dark:placeholder:text-slate-500 caret-brand-600 dark:caret-brand-400 [&>option]:bg-white dark:[&>option]:bg-[#0d1526]";
 
-type ViewMode = "batches" | "single" | "storefront" | "api" | "excluded" | "unverified";
+type ViewMode = "batches" | "single" | "storefront" | "api" | "ussd" | "excluded" | "unverified";
 
 export default function AdminOrdersPage() {
   const { toast } = useToast();
@@ -107,6 +107,11 @@ export default function AdminOrdersPage() {
   const [apiTotal, setApiTotal] = React.useState(0);
   const [apiPages, setApiPages] = React.useState(1);
 
+  // ── ussd orders state ────────────────────────────────────────
+  const [ussdOrders, setUssdOrders] = React.useState<AdminOrderRow[]>([]);
+  const [ussdTotal, setUssdTotal] = React.useState(0);
+  const [ussdPages, setUssdPages] = React.useState(1);
+
   // ── excluded orders state ────────────────────────────────────
   const [excludedOrders, setExcludedOrders] = React.useState<AdminOrderRow[]>([]);
   const [excludedTotal, setExcludedTotal] = React.useState(0);
@@ -162,6 +167,18 @@ export default function AdminOrdersPage() {
         setApiOrders(json.data ?? []);
         setApiTotal(json.total ?? 0);
         setApiPages(json.pages ?? 1);
+      } else if (viewMode === "ussd") {
+        const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), source: "USSD" });
+        if (network) params.set("network", network);
+        if (status) params.set("status", status);
+        if (q) params.set("q", q);
+        if (dateFilter.from) params.set("from", dateFilter.from);
+        if (dateFilter.to) params.set("to", dateFilter.to);
+        const res = await fetch(`/api/admin/orders?${params}`, { cache: "no-store" });
+        const json = await res.json();
+        setUssdOrders(json.data ?? []);
+        setUssdTotal(json.total ?? 0);
+        setUssdPages(json.pages ?? 1);
       } else if (viewMode === "storefront") {
         const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
         if (network) params.set("network", network);
@@ -252,7 +269,7 @@ export default function AdminOrdersPage() {
     setViewMode(v);
     setPage(1);
     setStatus("");
-    if (v === "single" || v === "api" || v === "excluded") {
+    if (v === "single" || v === "api" || v === "ussd" || v === "excluded") {
       setPageSize(100);
     } else {
       setPageSize(15);
@@ -654,6 +671,8 @@ export default function AdminOrdersPage() {
       ? "Storefront Orders"
       : viewMode === "api"
       ? "API Orders"
+      : viewMode === "ussd"
+      ? "USSD Orders"
       : viewMode === "excluded"
       ? "API Excluded Orders"
       : viewMode === "unverified"
@@ -667,6 +686,8 @@ export default function AdminOrdersPage() {
       ? `${sfTotal} storefront sale${sfTotal === 1 ? "" : "s"} from all public storefronts`
       : viewMode === "api"
       ? `${apiTotal} API order${apiTotal === 1 ? "" : "s"} received via Developer API`
+      : viewMode === "ussd"
+      ? `${ussdTotal} USSD order${ussdTotal === 1 ? "" : "s"} placed via USSD shortcode`
       : viewMode === "excluded"
       ? `${excludedTotal} order${excludedTotal === 1 ? "" : "s"} excluded or held back by provider APIs for manual processing`
       : viewMode === "unverified"
@@ -680,6 +701,8 @@ export default function AdminOrdersPage() {
       ? sfTotal
       : viewMode === "api"
       ? apiTotal
+      : viewMode === "ussd"
+      ? ussdTotal
       : viewMode === "excluded"
       ? excludedTotal
       : viewMode === "unverified"
@@ -692,6 +715,8 @@ export default function AdminOrdersPage() {
       ? sfPages
       : viewMode === "api"
       ? apiPages
+      : viewMode === "ussd"
+      ? ussdPages
       : viewMode === "excluded"
       ? excludedPages
       : viewMode === "unverified"
@@ -830,6 +855,16 @@ export default function AdminOrdersPage() {
                 }`}
               >
                 <Code2 className="h-3.5 w-3.5" /> API Orders
+              </button>
+              <button
+                onClick={() => switchView("ussd")}
+                className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition ${
+                  viewMode === "ussd"
+                    ? "bg-emerald-600 text-white shadow-sm"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                <Smartphone className="h-3.5 w-3.5" /> USSD Orders
               </button>
               <button
                 onClick={() => switchView("excluded")}
@@ -1113,8 +1148,8 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
-      {/* Bulk action bar — Single orders, API orders, Excluded orders, and Unverified orders */}
-      {(viewMode === "single" || viewMode === "api" || viewMode === "excluded" || viewMode === "unverified") && selectedOrderIds.size > 0 && (
+      {/* Bulk action bar — Single orders, API orders, USSD orders, Excluded orders, and Unverified orders */}
+      {(viewMode === "single" || viewMode === "api" || viewMode === "ussd" || viewMode === "excluded" || viewMode === "unverified") && selectedOrderIds.size > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-500/20 bg-brand-50/70 p-3 text-xs font-semibold text-brand-900 dark:bg-brand-500/10 dark:text-brand-200">
           <div className="flex items-center gap-2">
             <span>{selectedOrderIds.size} order(s) selected</span>
@@ -1124,6 +1159,8 @@ export default function AdminOrdersPage() {
                   ? unverifiedOrders
                   : viewMode === "api"
                   ? apiOrders
+                  : viewMode === "ussd"
+                  ? ussdOrders
                   : viewMode === "excluded"
                   ? excludedOrders
                   : singleOrders;
@@ -1304,6 +1341,28 @@ export default function AdminOrdersPage() {
               setSelectedOrderIds(new Set());
             } else {
               setSelectedOrderIds(new Set(apiOrders.map((o) => o.id)));
+            }
+          }}
+          onChangeStatus={handleSingleOrderStatusChange}
+        />
+      ) : viewMode === "ussd" ? (
+        <SingleOrdersTable
+          orders={ussdOrders}
+          loading={loading}
+          selectedIds={selectedOrderIds}
+          onToggleSelectRow={(id) => {
+            setSelectedOrderIds((prev) => {
+              const next = new Set(prev);
+              if (next.has(id)) next.delete(id);
+              else next.add(id);
+              return next;
+            });
+          }}
+          onToggleSelectAll={() => {
+            if (selectedOrderIds.size === ussdOrders.length && ussdOrders.length > 0) {
+              setSelectedOrderIds(new Set());
+            } else {
+              setSelectedOrderIds(new Set(ussdOrders.map((o) => o.id)));
             }
           }}
           onChangeStatus={handleSingleOrderStatusChange}

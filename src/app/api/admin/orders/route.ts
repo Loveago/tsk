@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get("status");
     const network = searchParams.get("network");
     const q = searchParams.get("q");
-    const source = searchParams.get("source"); // WEB | API | STOREFRONT
+    const source = searchParams.get("source"); // WEB | API | STOREFRONT | USSD
     const excluded = searchParams.get("excluded") === "true";
     const unverified = searchParams.get("unverified") === "true";
     const from = searchParams.get("from");
