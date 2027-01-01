@@ -105,7 +105,12 @@ export interface ExportOrdersResult {
   totalAmount: number;
   orderIds: number[];
   statusPreserved?: boolean;
+  remainingCount?: number;
+  cappedAtGb?: number;
 }
+
+/** Maximum volume per manual export batch (1.4 TB = 1,400 GB — safely under 1.5 TB). */
+export const MAX_EXPORT_BATCH_GB = 1400;
 
 /**
  * Builds Prisma `OR` search conditions matching `/api/admin/orders` for `q`.
@@ -187,7 +192,7 @@ export async function exportOrdersToExcel(
   }
 
   // 2. Verify eligible orders right before export
-  const orders = await prisma.order.findMany({
+  const fetchedOrders = await prisma.order.findMany({
     where,
     orderBy: { createdAt: "asc" },
     include: {
@@ -196,8 +201,32 @@ export async function exportOrdersToExcel(
     },
   });
 
-  if (orders.length === 0) {
+  if (fetchedOrders.length === 0) {
     throw new Error("No eligible orders found for this export.");
+  }
+
+  // Cap manual PENDING exports at 1,400 GB (1.4 TB) per batch so files stay cleanly under 1.5 TB
+  const shouldCapVolume =
+    !isReexport && input.status !== "REFUNDED" && !input.orderIds?.length;
+  let orders = fetchedOrders;
+  let remainingCount = 0;
+  let cappedAtGb: number | undefined;
+
+  if (shouldCapVolume) {
+    const selected: typeof fetchedOrders = [];
+    let runningGb = 0;
+    for (const order of fetchedOrders) {
+      if (selected.length > 0 && runningGb + order.gbAmount > MAX_EXPORT_BATCH_GB) {
+        break;
+      }
+      selected.push(order);
+      runningGb += order.gbAmount;
+    }
+    if (selected.length < fetchedOrders.length) {
+      orders = selected;
+      remainingCount = fetchedOrders.length - selected.length;
+      cappedAtGb = MAX_EXPORT_BATCH_GB;
+    }
   }
 
   // Refunded orders are exported read-only so their REFUNDED status, failureReason,
@@ -390,5 +419,7 @@ export async function exportOrdersToExcel(
     totalGb,
     totalAmount,
     orderIds: orders.map((o) => o.id),
+    remainingCount,
+    cappedAtGb,
   };
 }

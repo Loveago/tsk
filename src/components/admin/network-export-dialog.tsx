@@ -151,8 +151,12 @@ export function NetworkExportDialog({
       }
 
       downloadBase64(json.fileName, json.fileBase64);
+      const capNote =
+        json.remainingCount > 0
+          ? ` (${json.totalGb} GB exported — capped at 1.4 TB / 1,400 GB; ${json.remainingCount} order(s) left PENDING)`
+          : "";
       toast(
-        `Export ${json.exportCode} created — ${json.count} order(s) moved to ${targetStatus}`,
+        `Export ${json.exportCode} created — ${json.count} order(s) moved to ${targetStatus}${capNote}`,
         "success"
       );
       onClose();
@@ -194,8 +198,12 @@ export function NetworkExportDialog({
       }
 
       downloadBase64(json.fileName, json.fileBase64);
+      const capNote =
+        json.remainingCount > 0
+          ? ` (${json.totalGb} GB exported — capped at 1.4 TB / 1,400 GB; ${json.remainingCount} order(s) left PENDING)`
+          : "";
       toast(
-        `Export ${json.exportCode ?? ""} created — ${json.count} order(s) moved to ${targetStatus}`,
+        `Export ${json.exportCode ?? ""} created — ${json.count} order(s) moved to ${targetStatus}${capNote}`,
         "success"
       );
       onClose();
@@ -236,7 +244,11 @@ export function NetworkExportDialog({
             </p>
             <p className="mt-2 text-xs text-slate-400 dark:text-slate-500">
               {pendingCount} pending · {pendingGb} GB · {formatGHS(pendingAmount)}.
-              Filters may reduce the export.
+              Filters may reduce the export. Max{" "}
+              <span className="font-semibold text-slate-600 dark:text-slate-300">
+                1,400 GB (1.4 TB)
+              </span>{" "}
+              per export batch.
             </p>
           </div>
           <button

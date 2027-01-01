@@ -301,6 +301,8 @@ export async function POST(request: NextRequest) {
       fileName: result.fileName,
       fileBase64: result.buffer.toString("base64"),
       statusPreserved: result.statusPreserved ?? false,
+      remainingCount: result.remainingCount ?? 0,
+      cappedAtGb: result.cappedAtGb ?? null,
       exports: [
         {
           exportBatchId: result.exportBatchId,
