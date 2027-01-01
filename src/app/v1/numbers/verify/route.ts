@@ -236,6 +236,23 @@ async function executeVerification(
   const unverifiedList = results.filter((r) => r.valid && !r.verified).map((r) => r.number);
   const invalidList = results.filter((r) => !r.valid).map((r) => r.number);
 
+  // ── Persist unverified MTN numbers for later admin export ────────────
+  if (!authContext.isSandbox && unverifiedList.length > 0) {
+    try {
+      const { recordUnverifiedMtnNumber } = await import("@/lib/mtn-verification");
+      await Promise.allSettled(
+        unverifiedList.map((num) =>
+          recordUnverifiedMtnNumber({
+            number: num,
+            userId: authContext.userId ?? null,
+          })
+        )
+      );
+    } catch (err) {
+      console.error("Failed to record unverified numbers in /v1/numbers/verify:", err);
+    }
+  }
+
   const totalCount = results.length;
   const verifiedCount = verifiedList.length;
   const unverifiedCount = unverifiedList.length;
