@@ -280,66 +280,86 @@ export async function exportOrdersToExcel(
   const mutableTotalAmount = mutableOrders.reduce((s, o) => s + o.amount, 0);
   const batchIds = [...new Set(mutableOrders.map((o) => o.batchId).filter(Boolean))] as string[];
 
-  const exportBatch = await prisma.$transaction(async (tx) => {
-    const created = await tx.exportBatch.create({
-      data: {
-        exportCode,
-        network: input.network,
-        adminId: input.actor.id,
-        adminLabel: input.actor.label,
-        totalRecipients: mutableOrders.length,
-        totalGb: mutableTotalGb,
-        totalAmount: mutableTotalAmount,
-        status: (input.targetStatus ?? "PROCESSING") as any,
-        fileName,
-        isReexport,
-        note: input.reason ?? null,
-      },
-    });
-
-    for (const order of mutableOrders) {
-      const previousStatus = order.status;
-      const nextStatus: OrderStatus = isReexport
-        ? (order.status as OrderStatus)
-        : ((input.targetStatus ?? "PROCESSING") as OrderStatus);
-
-      await tx.order.update({
-        where: { id: order.id },
+  const exportBatch = await prisma.$transaction(
+    async (tx) => {
+      const created = await tx.exportBatch.create({
         data: {
-          status: nextStatus,
-          exportBatchId: created.id,
-          exportCount: { increment: 1 },
-          lastExportedAt: exportedAt,
-          lastExportedBy: input.actor.label,
-          failureReason: null,
-          providerReference: order.providerReference?.startsWith("CLICKYFIED:")
-            ? order.providerReference
-            : `MANUAL_EXPORT:${exportCode}`,
+          exportCode,
+          network: input.network,
+          adminId: input.actor.id,
+          adminLabel: input.actor.label,
+          totalRecipients: mutableOrders.length,
+          totalGb: mutableTotalGb,
+          totalAmount: mutableTotalAmount,
+          status: (input.targetStatus ?? "PROCESSING") as any,
+          fileName,
+          isReexport,
+          note: input.reason ?? null,
         },
       });
 
-      if (previousStatus !== nextStatus) {
-        await tx.orderStatusHistory.create({
+      const targetStatus: OrderStatus = (input.targetStatus ?? "PROCESSING") as OrderStatus;
+      const keepRefIds = mutableOrders
+        .filter((o) => o.providerReference?.startsWith("CLICKYFIED:"))
+        .map((o) => o.id);
+      const setRefIds = mutableOrders
+        .filter((o) => !o.providerReference?.startsWith("CLICKYFIED:"))
+        .map((o) => o.id);
+
+      const baseUpdate = {
+        ...(!isReexport ? { status: targetStatus } : {}),
+        exportBatchId: created.id,
+        exportCount: { increment: 1 },
+        lastExportedAt: exportedAt,
+        lastExportedBy: input.actor.label,
+        failureReason: null,
+      };
+
+      const chunkSize = 1000;
+      for (let i = 0; i < keepRefIds.length; i += chunkSize) {
+        await tx.order.updateMany({
+          where: { id: { in: keepRefIds.slice(i, i + chunkSize) } },
+          data: baseUpdate,
+        });
+      }
+      for (let i = 0; i < setRefIds.length; i += chunkSize) {
+        await tx.order.updateMany({
+          where: { id: { in: setRefIds.slice(i, i + chunkSize) } },
           data: {
-            orderId: order.id,
-            status: nextStatus,
-            previousStatus,
-            note: `Exported to ${format.toUpperCase()} in ${exportCode} by ${input.actor.label}`,
-            changedBy: input.actor.label,
+            ...baseUpdate,
+            providerReference: `MANUAL_EXPORT:${exportCode}`,
           },
         });
       }
-    }
 
-    if (batchIds.length > 0) {
-      await tx.exportBatch.update({
-        where: { id: created.id },
-        data: { batches: { set: batchIds.map((id) => ({ id })) } },
-      });
-    }
+      if (!isReexport) {
+        const historyRows = mutableOrders
+          .filter((o) => o.status !== targetStatus)
+          .map((o) => ({
+            orderId: o.id,
+            status: targetStatus,
+            previousStatus: o.status,
+            note: `Exported to ${format.toUpperCase()} in ${exportCode} by ${input.actor.label}`,
+            changedBy: input.actor.label,
+          }));
+        for (let i = 0; i < historyRows.length; i += chunkSize) {
+          await tx.orderStatusHistory.createMany({
+            data: historyRows.slice(i, i + chunkSize),
+          });
+        }
+      }
 
-    return created;
-  });
+      if (batchIds.length > 0) {
+        await tx.exportBatch.update({
+          where: { id: created.id },
+          data: { batches: { set: batchIds.map((id) => ({ id })) } },
+        });
+      }
+
+      return created;
+    },
+    { maxWait: 10_000, timeout: 60_000 }
+  );
 
   // Recompute affected order-batch statuses
   for (const batchId of batchIds) {
