@@ -2,6 +2,11 @@ import crypto from "crypto";
 import { prisma } from "./prisma";
 import { chargeMobileMoney, verifyTransaction, PAYSTACK_CURRENCY } from "./paystack";
 import { AIRTELTIGO_PREFIXES, TELECEL_PREFIXES } from "./phone-utils";
+import {
+  isMtnNumberAccepted,
+  isMtnVerificationEnabled,
+  recordUnverifiedMtnNumber,
+} from "./mtn-verification";
 
 export type UssdNetworkCode = "MTN" | "TELECEL" | "AIRTELTIGO";
 export type UssdColorLabel = "Yellow" | "Red" | "Blue";
@@ -470,7 +475,7 @@ export async function handleNaloUssdRequest(
     );
   }
 
-  // Step: RECIPIENT (all valid 10-digit Ghanaian numbers accepted — NO MTN verification check)
+  // Step: RECIPIENT (valid 10-digit Ghanaian numbers; checks MTN verification DB when platform toggle is ON)
   if (session.step === "RECIPIENT") {
     if (userData === "0") {
       const network = data.network!;
@@ -491,6 +496,27 @@ export async function handleNaloUssdRequest(
         `Invalid number. Enter a 10-digit number\n(or 1 for ${msisdn})\n0. Back`,
         true
       );
+    }
+
+    if (data.network === "MTN") {
+      const [verificationEnabled, accepted] = await Promise.all([
+        isMtnVerificationEnabled(),
+        isMtnNumberAccepted(recipientPhone),
+      ]);
+
+      if (!accepted) {
+        await recordUnverifiedMtnNumber({
+          number: recipientPhone,
+          userId: settings.ownerUserId || null,
+        }).catch((err) => {
+          console.error("[USSD] Failed to record unverified MTN number:", err);
+        });
+
+        if (verificationEnabled) {
+          await prisma.ussdSession.delete({ where: { sessionId } }).catch(() => undefined);
+          return reply(input, "This number is unverified.", false);
+        }
+      }
     }
 
     const amountGHS = data.amountGHS ?? 0;
