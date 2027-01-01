@@ -1,5 +1,49 @@
 import type { ClickyfiedConfig, NumberVerificationResult, ClickyfiedFilteredOutEntry } from "./types";
 import { normalizeGhanaPhoneNumber } from "@/lib/phone-utils";
+import { prisma } from "@/lib/prisma";
+
+const CLICKYFIED_VERIFY_LIMIT_PER_MIN = 50;
+const CLICKYFIED_GENERAL_LIMIT_PER_MIN = 50;
+
+/**
+ * Shared PostgreSQL per-minute rate budget across all PM2 cluster workers.
+ * Reserves 50 req/min for /numbers/verify and 50 req/min for /orders & other calls
+ * (matching Clickyfied's 100 req/min limit).
+ */
+async function consumeClickyfiedRateBudget(
+  bucket: "verify" | "general"
+): Promise<{ allowed: boolean; count: number; limit: number; retryAfterSec: number }> {
+  const limit =
+    bucket === "verify" ? CLICKYFIED_VERIFY_LIMIT_PER_MIN : CLICKYFIED_GENERAL_LIMIT_PER_MIN;
+  const key = `clickyfied_rl_${bucket}`;
+  const nowMs = Date.now();
+  const minuteEpoch = Math.floor(nowMs / 60_000);
+  const secondsIntoMinute = Math.floor((nowMs % 60_000) / 1000);
+  const retryAfterSec = Math.max(2, 60 - secondsIntoMinute);
+  const prefix = `${minuteEpoch}:`;
+  const id = `rl_${bucket}`;
+
+  try {
+    const rows = await prisma.$queryRaw<Array<{ value: string }>>`
+      INSERT INTO "SystemSetting" ("id", "key", "value", "updatedAt")
+      VALUES (${id}, ${key}, ${`${prefix}1`}, NOW())
+      ON CONFLICT ("key") DO UPDATE
+      SET "value" = CASE
+        WHEN "SystemSetting"."value" LIKE ${`${prefix}%`}
+          THEN ${prefix} || (CAST(split_part("SystemSetting"."value", ':', 2) AS INTEGER) + 1)::text
+        ELSE ${`${prefix}1`}
+      END,
+      "updatedAt" = NOW()
+      RETURNING "value"
+    `;
+    const val = rows[0]?.value || `${prefix}1`;
+    const count = parseInt(val.split(":")[1] || "1", 10) || 1;
+    return { allowed: count <= limit, count, limit, retryAfterSec };
+  } catch {
+    // Fail open if rate-limit counter query fails transiently
+    return { allowed: true, count: 0, limit, retryAfterSec };
+  }
+}
 
 export type { ClickyfiedFilteredOutEntry };
 
@@ -61,6 +105,33 @@ export class ClickyfiedClient {
       ? cleanEndpoint
       : `/api/public/v1${cleanEndpoint}`;
     const url = `${this.baseUrl}${apiPath}`;
+
+    // Enforce shared 50/50 per-minute Clickyfied rate budget across all PM2 workers
+    const bucket = apiPath.includes("/numbers/verify") ? "verify" : "general";
+    const budget = await consumeClickyfiedRateBudget(bucket);
+    if (!budget.allowed) {
+      const rlErr = new Error(
+        `Clickyfied ${bucket} rate budget reached (${budget.limit}/min). Retrying in ${budget.retryAfterSec}s.`
+      ) as Error & {
+        status?: number;
+        code?: string;
+        retryAfter?: number;
+        rawResponse?: { retry_after: number; bucket: string; limit: number };
+        endpoint?: string;
+        url?: string;
+      };
+      rlErr.status = 429;
+      rlErr.code = "LOCAL_RATE_BUDGET_EXCEEDED";
+      rlErr.retryAfter = budget.retryAfterSec;
+      rlErr.rawResponse = {
+        retry_after: budget.retryAfterSec,
+        bucket,
+        limit: budget.limit,
+      };
+      rlErr.endpoint = apiPath;
+      rlErr.url = url;
+      throw rlErr;
+    }
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,
