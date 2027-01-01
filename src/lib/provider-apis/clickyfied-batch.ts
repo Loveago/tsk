@@ -1246,6 +1246,57 @@ async function submitSingleBatchChunk(
       };
     }
 
+    // HTTP 429 Rate Limit: transient! Do NOT put orders on CLICKYFIED_MANUAL_HOLD.
+    // Restore them to PENDING with providerReference=null and pause the runner temporarily.
+    if (httpStatus === 429) {
+      const retryAfterSec = Number(batchErr?.rawResponse?.retry_after ?? batchErr?.retryAfter ?? 60);
+      const cooldownMs = Math.max(30_000, Math.min(300_000, (Number.isFinite(retryAfterSec) ? retryAfterSec : 60) * 1000));
+      (globalThis as any).__clickyfiedRateLimitedUntil = Date.now() + cooldownMs;
+      console.warn(`[ClickyfiedBatch] Rate limited (HTTP 429) on ${groupLabel} (${batchCode}). Cooling down for ${Math.round(cooldownMs / 1000)}s and keeping orders in PENDING queue for auto-retry.`);
+
+      await prisma.order.updateMany({
+        where: { id: { in: targetOrderIds } },
+        data: {
+          status: "PENDING",
+          providerReference: null,
+          clickyfiedBatchId: null,
+          failureReason: `Rate limited by provider (HTTP 429). Waiting ${Math.round(cooldownMs / 1000)}s before automatic retry.`,
+        },
+      });
+
+      await prisma.orderStatusHistory.createMany({
+        data: targetOrders.map((o) => ({
+          orderId: o.id,
+          status: "PENDING",
+          previousStatus: "PROCESSING",
+          note: `Provider rate limited (HTTP 429). Returned to PENDING queue for automatic retry in ${Math.round(cooldownMs / 1000)}s.`,
+          changedBy: actorLabel,
+        })),
+      });
+
+      try {
+        await prisma.clickyfiedBatch.update({
+          where: { batchCode },
+          data: {
+            status: "FAILED",
+            failedCount: targetOrders.length,
+            pendingCount: 0,
+            errorMessage: `HTTP 429: Rate limit exceeded (auto-retry after ${Math.round(cooldownMs / 1000)}s)`,
+            lastSyncedAt: new Date(),
+          },
+        });
+      } catch {}
+
+      return {
+        success: false,
+        batchCode,
+        batchOrderId: "",
+        dispatchedCount: 0,
+        totalGb: 0,
+        error: `Rate limited (HTTP 429) — retrying in ${Math.round(cooldownMs / 1000)}s`,
+      };
+    }
+
     // 4xx Client Errors (HTTP 400 Bad Request, 401 Invalid Credentials, 403 Forbidden, 422 Unprocessable):
     // Clickyfied rejected the submission entirely. Clickyfied has NOT created any order.
     // We MUST mark the batch as FAILED and restore orders back to PENDING so they are not stranded in PROCESSING!
@@ -1795,6 +1846,10 @@ export function startClickyfiedBatchRunner() {
   let isRunning = false;
   const tick = async () => {
     if (isRunning) return;
+    const cooldownUntil = g.__clickyfiedRateLimitedUntil || 0;
+    if (Date.now() < cooldownUntil) {
+      return;
+    }
     isRunning = true;
     try {
       const config = await getProviderRoutingConfig();
