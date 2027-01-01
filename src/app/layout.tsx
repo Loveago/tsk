@@ -5,7 +5,8 @@ import { ToastProvider } from "@/components/toast";
 import { NavigationProgress } from "@/components/navigation-progress";
 import { BrandProvider } from "@/components/brand-context";
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt";
-import { getRequestBranding } from "@/lib/whitelabel";
+import { headers } from "next/headers";
+import { getRequestBranding, normalizeHost } from "@/lib/whitelabel";
 
 export async function generateViewport(): Promise<Viewport> {
   const brand = await getRequestBranding();
@@ -44,6 +45,17 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   const brand = await getRequestBranding();
+  const h = await headers();
+  const host = normalizeHost(h.get("x-forwarded-host") || h.get("host"));
+  const mainDomain = normalizeHost(process.env.MAIN_DOMAIN || "tsk05.net");
+  const isMainOrLocal =
+    !host ||
+    host === mainDomain ||
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host.endsWith(".vercel.app");
+  const showPwaPrompt = brand.isAffiliatePortal || isMainOrLocal;
+
   return (
     <html lang="en" suppressHydrationWarning className="scroll-smooth">
       <body className="min-h-screen">
@@ -52,7 +64,7 @@ export default async function RootLayout({
           <ThemeProvider>
             <ToastProvider>
               {children}
-              <PwaInstallPrompt />
+              {showPwaPrompt && <PwaInstallPrompt />}
             </ToastProvider>
           </ThemeProvider>
         </BrandProvider>

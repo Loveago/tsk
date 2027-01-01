@@ -149,8 +149,14 @@ export function PwaInstallPrompt() {
     }
   };
 
-  // Never show on customer storefronts or if already installed
-  if (pathname?.startsWith("/store") || standalone) return null;
+  // Never show on customer storefronts, results checker, or if already installed
+  if (
+    pathname?.startsWith("/store") ||
+    pathname?.startsWith("/results") ||
+    standalone
+  ) {
+    return null;
+  }
 
   const isAffiliate = brand.isAffiliatePortal;
   const appName = brand.brandName || (isAffiliate ? "PartnerConnect" : "Tskconnect");
