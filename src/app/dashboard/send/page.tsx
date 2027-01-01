@@ -433,6 +433,32 @@ export default function SendOrderPage() {
     toast("Action cancelled — active orders were not removed", "info");
   };
 
+  const copyDuplicateNumbers = async () => {
+    if (!pendingDuplicates) return;
+    const textToCopy = pendingDuplicates.duplicateNumbers.join("\n");
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = textToCopy;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        document.execCommand("copy");
+        document.body.removeChild(textarea);
+      }
+      toast(
+        `Copied ${pendingDuplicates.duplicateNumbers.length} duplicate number(s)`,
+        "success"
+      );
+    } catch {
+      toast("Failed to copy duplicate numbers", "error");
+    }
+  };
+
   const copyActiveNumbers = async () => {
     if (!pendingActiveOrders) return;
     const textToCopy = pendingActiveOrders.activeOrders
@@ -1907,6 +1933,16 @@ export default function SendOrderPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={copyDuplicateNumbers}
+              className="gap-1.5"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy
+            </Button>
             <Button
               type="button"
               variant="outline"
