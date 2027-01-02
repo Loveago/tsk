@@ -208,7 +208,7 @@ export default function DeveloperDashboardPage() {
                 />
                 <StatCard
                   title="Rate Limit"
-                  value={`${usageData?.rateLimit || 60}/min`}
+                  value={`${usageData?.rateLimit || 120}/min`}
                   hint="Per API key"
                 />
                 <StatCard

@@ -136,7 +136,7 @@ export function DeveloperApplicationCard({
           <div>
             <p className="text-slate-400">Rate Limit</p>
             <p className="font-semibold text-slate-800 dark:text-slate-200 font-mono">
-              {application?.rateLimitPerMin || 60} req/min
+              {application?.rateLimitPerMin || 120} req/min
             </p>
           </div>
           <div>

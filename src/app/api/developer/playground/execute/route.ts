@@ -133,8 +133,8 @@ export async function POST(request: NextRequest) {
       headers: {
         "X-Request-ID": requestId,
         "X-Playground-Sandbox": "true",
-        "X-RateLimit-Limit": "60",
-        "X-RateLimit-Remaining": "59",
+        "X-RateLimit-Limit": "120",
+        "X-RateLimit-Remaining": "119",
         "X-RateLimit-Reset": String(Math.ceil((Date.now() + 60_000) / 1000)),
       },
     });

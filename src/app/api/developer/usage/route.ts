@@ -140,7 +140,7 @@ export async function GET() {
     const totalWebhooks = webhookSuccessCount + webhookFailedCount;
     const webhookSuccessRate = totalWebhooks > 0 ? (webhookSuccessCount / totalWebhooks) * 100 : 100;
 
-    const rateLimit = application?.rateLimitPerMin || 60;
+    const rateLimit = application?.rateLimitPerMin || 120;
 
     return NextResponse.json({
       success: true,

@@ -123,7 +123,7 @@ export async function validateApiAuth(
   let environment: "PRODUCTION" | "SANDBOX" = "PRODUCTION";
   let isSandbox = false;
   let scopes: string[] = [];
-  let limitPerMin = 60;
+  let limitPerMin = 120;
   let allowedIps: string | null = null;
 
   if (credential) {
@@ -134,7 +134,7 @@ export async function validateApiAuth(
     environment = (credential.environment as "PRODUCTION" | "SANDBOX") || "PRODUCTION";
     isSandbox = environment === "SANDBOX" || rawToken.startsWith("ck_test_");
     scopes = credential.scopes ? credential.scopes.split(",").map((s) => s.trim()) : [];
-    limitPerMin = credential.rateLimitPerMin || 60;
+    limitPerMin = credential.rateLimitPerMin || 120;
     allowedIps = credential.allowedIps || null;
 
     if (credential.status !== "ACTIVE") {

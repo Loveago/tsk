@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
         keyHash: generated.keyHash,
         status: "ACTIVE",
         scopes: application?.allowedScopes || "networks:read,packages:read,orders:create,orders:read,orders:status,orders:bulk_status,balance:read,webhooks:read,webhooks:manage,numbers:verify",
-        rateLimitPerMin: application?.rateLimitPerMin || 60,
+        rateLimitPerMin: application?.rateLimitPerMin || 120,
         dailyLimit: application?.dailyRequestLimit || 5000,
         allowedIps: application?.ipRestrictions || null,
       },

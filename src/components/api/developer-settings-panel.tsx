@@ -45,7 +45,7 @@ export function DeveloperSettingsPanel({ application, onNavigateTab }: Developer
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-500">Rate Limit</span>
               <span className="font-mono text-xs font-bold text-blue-600">
-                {application?.rateLimitPerMin || 60} req/min
+                {application?.rateLimitPerMin || 120} req/min
               </span>
             </div>
             <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">

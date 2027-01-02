@@ -22,7 +22,7 @@ export async function GET() {
   try {
     await requireAdmin();
     const halted = await isOrderProcessingHalted();
-    const defaultRateLimit = await getSetting("api_default_rate_limit", "60");
+    const defaultRateLimit = await getSetting("api_default_rate_limit", "120");
     const defaultDaily = await getSetting("api_default_daily_limit", "5000");
     const maxBatchVolume = await getSetting("api_max_batch_volume", "1000");
     const webhookTimeout = await getSetting("api_webhook_timeout_ms", "10000");
@@ -33,7 +33,7 @@ export async function GET() {
 
     return NextResponse.json({
       orderProcessingHalted: halted,
-      defaultRateLimitPerMin: parseInt(defaultRateLimit, 10) || 60,
+      defaultRateLimitPerMin: parseInt(defaultRateLimit, 10) || 120,
       defaultDailyLimit: parseInt(defaultDaily, 10) || 5000,
       maxBatchVolume: parseInt(maxBatchVolume, 10) || 1000,
       webhookTimeoutMs: parseInt(webhookTimeout, 10) || 10000,
@@ -90,7 +90,7 @@ export async function POST(request: NextRequest) {
     });
 
     const halted = await isOrderProcessingHalted();
-    const defaultRateLimit = await getSetting("api_default_rate_limit", "60");
+    const defaultRateLimit = await getSetting("api_default_rate_limit", "120");
     const defaultDaily = await getSetting("api_default_daily_limit", "5000");
     const maxBatch = await getSetting("api_max_batch_volume", "1000");
     const webhookTimeout = await getSetting("api_webhook_timeout_ms", "10000");
@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       orderProcessingHalted: halted,
-      defaultRateLimitPerMin: parseInt(defaultRateLimit, 10) || 60,
+      defaultRateLimitPerMin: parseInt(defaultRateLimit, 10) || 120,
       defaultDailyLimit: parseInt(defaultDaily, 10) || 5000,
       maxBatchVolume: parseInt(maxBatch, 10) || 1000,
       webhookTimeoutMs: parseInt(webhookTimeout, 10) || 10000,

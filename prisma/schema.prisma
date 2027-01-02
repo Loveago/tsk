@@ -610,7 +610,7 @@ model ApiApplication {
 
   // Policy rules configured by admin upon approval
   allowedScopes         String    @default("networks:read,packages:read,orders:create,orders:read,orders:status,orders:bulk_status,balance:read,webhooks:read,webhooks:manage,numbers:verify")
-  rateLimitPerMin       Int       @default(60)
+  rateLimitPerMin       Int       @default(120)
   dailyRequestLimit     Int       @default(5000)
   maxOrderVolume        Int       @default(1000)
   ipRestrictions        String?   // comma-separated IP list or null
@@ -636,7 +636,7 @@ model ApiCredential {
   secretHash      String?
   status          String          @default("ACTIVE") // ACTIVE | DISABLED | REVOKED
   scopes          String          @default("networks:read,packages:read,orders:create,orders:read,orders:status,orders:bulk_status,balance:read,webhooks:read,webhooks:manage")
-  rateLimitPerMin Int             @default(60)
+  rateLimitPerMin Int             @default(120)
   dailyLimit      Int             @default(5000)
   allowedIps      String?
   lastUsedAt      DateTime?

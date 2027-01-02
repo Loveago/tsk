@@ -103,7 +103,7 @@ export default function AdminApiManagementPage() {
   // Settings
   const [settings, setSettings] = React.useState<any>(null);
   const [savingSettings, setSavingSettings] = React.useState(false);
-  const [rateLimitInput, setRateLimitInput] = React.useState(60);
+  const [rateLimitInput, setRateLimitInput] = React.useState(120);
   const [dailyLimitInput, setDailyLimitInput] = React.useState(5000);
   const [maxBatchInput, setMaxBatchInput] = React.useState(1000);
   const [webhookTimeoutInput, setWebhookTimeoutInput] = React.useState(10000);
@@ -157,7 +157,7 @@ export default function AdminApiManagementPage() {
         const res = await fetch("/api/admin/api/settings");
         const json = await res.json();
         setSettings(json);
-        setRateLimitInput(json.defaultRateLimitPerMin ?? 60);
+        setRateLimitInput(json.defaultRateLimitPerMin ?? 120);
         setDailyLimitInput(json.defaultDailyLimit ?? 5000);
         setMaxBatchInput(json.maxBatchVolume ?? 1000);
         setWebhookTimeoutInput(json.webhookTimeoutMs ?? 10000);
@@ -176,7 +176,7 @@ export default function AdminApiManagementPage() {
 
   const openReviewModal = (app: any, action: string) => {
     setReviewActionModal({ app, action });
-    setConfiguredRateLimit(app.rateLimitPerMin || 60);
+    setConfiguredRateLimit(app.rateLimitPerMin || 120);
     setConfiguredDailyLimit(app.dailyRequestLimit || 5000);
     setConfiguredMaxVolume(app.maxOrderVolume || 1000);
     setConfiguredScopes(
@@ -344,7 +344,7 @@ export default function AdminApiManagementPage() {
         return;
       }
       setSettings(json);
-      setRateLimitInput(json.defaultRateLimitPerMin ?? 60);
+      setRateLimitInput(json.defaultRateLimitPerMin ?? 120);
       setDailyLimitInput(json.defaultDailyLimit ?? 5000);
       setMaxBatchInput(json.maxBatchVolume ?? 1000);
       setWebhookTimeoutInput(json.webhookTimeoutMs ?? 10000);

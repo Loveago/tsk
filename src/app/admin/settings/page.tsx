@@ -2380,7 +2380,7 @@ export default function AdminSettingsPage() {
                   <Label>API Rate Limit (per minute)</Label>
                   <Input
                     type="number"
-                    value={settings.api_rate_limit_per_minute ?? "60"}
+                    value={settings.api_rate_limit_per_minute ?? "120"}
                     onChange={(e) => setSettings((s) => ({ ...s, api_rate_limit_per_minute: e.target.value }))}
                     placeholder="60"
                   />
