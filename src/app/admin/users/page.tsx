@@ -61,6 +61,7 @@ export default function AdminUsersPage() {
     total: 0,
     awaitingPayment: 0,
     zeroBalance: 0,
+    zeroOrders: 0,
     frozen: 0,
     active: 0,
     paidRegistration: 0,
@@ -496,6 +497,7 @@ export default function AdminUsersPage() {
             setBalance("zero");
             setStatus("");
             setOverdraft("");
+            setHasOrders("");
             setPage(1);
           }}
           className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
@@ -507,6 +509,27 @@ export default function AdminUsersPage() {
           Zero Balance (GHS 0.00)
           <span className="rounded-full bg-indigo-600/20 dark:bg-indigo-400/20 px-1.5 py-0.2 text-[10px] font-bold">
             {counts.zeroBalance}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setHasOrders(hasOrders === "no" ? "" : "no");
+            setStatus("");
+            setBalance("");
+            setOverdraft("");
+            setPage(1);
+          }}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
+            hasOrders === "no"
+              ? "bg-slate-700 text-white shadow-sm"
+              : "bg-slate-100 text-slate-800 border border-slate-200/80 hover:bg-slate-200 dark:bg-slate-900/60 dark:text-slate-300 dark:border-slate-700/60"
+          }`}
+        >
+          Zero Orders (0)
+          <span className="rounded-full bg-slate-600/20 dark:bg-slate-400/20 px-1.5 py-0.2 text-[10px] font-bold">
+            {counts.zeroOrders ?? 0}
           </span>
         </button>
 
