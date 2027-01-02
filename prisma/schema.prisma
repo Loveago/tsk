@@ -104,6 +104,8 @@ model DataPackage {
   affiliatePrices    AffiliatePackagePrice[]
   ussdPrice          UssdPackagePrice?
   ussdOrders         UssdOrder[]
+  telegramPrice      TelegramPackagePrice?
+  telegramOrders     TelegramOrder[]
 
   @@unique([network, gbAmount])
 }
@@ -146,6 +148,7 @@ model Order {
   apiLogs        OrderApiLog[]
   affiliateCommissions AffiliateCommission[]
   ussdOrders           UssdOrder[]
+  telegramOrders       TelegramOrder[]
 
   @@index([userId])
   @@index([status])
@@ -1135,5 +1138,59 @@ model ResultsCheckerOrder {
 
   @@index([status, createdAt])
   @@index([phoneNumber])
+}
+
+model TelegramPackagePrice {
+  id           String      @id @default(cuid())
+  packageId    String      @unique
+  package      DataPackage @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  priceGHS     Float
+  displayLabel String
+  enabled      Boolean     @default(true)
+  sortOrder    Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([enabled, sortOrder])
+}
+
+model TelegramSession {
+  id        String   @id @default(cuid())
+  chatId    String   @unique
+  step      String
+  data      Json?
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+model TelegramOrder {
+  id               String      @id @default(cuid())
+  reference        String      @unique
+  chatId           String
+  telegramUsername String?
+  recipientPhone   String
+  network          String // MTN | TELECEL | AIRTELTIGO | AIRTELTIGO_BIGTIME
+  packageId        String
+  package          DataPackage @relation(fields: [packageId], references: [id])
+  displayLabel     String
+  gbAmount         Float
+  amountGHS        Float
+  feeGHS           Float
+  totalGHS         Float
+  paymentStatus    String      @default("PENDING") // PENDING | PAID | FAILED
+  notifiedStatus   String? // Last Order.status pushed back to user (PENDING | SUCCESS | FAILED)
+  paystackAuthUrl  String?
+  orderId          Int?
+  order            Order?      @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  paystackResponse Json?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([paymentStatus, createdAt])
+  @@index([chatId, createdAt])
+  @@index([recipientPhone])
 }
 

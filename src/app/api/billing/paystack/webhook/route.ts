@@ -10,6 +10,7 @@ import {
 import { isStorefrontReference, verifyAndSettleStorefrontOrder } from "@/lib/storefront";
 import { isUssdReference, verifyAndSettleUssdOrder } from "@/lib/ussd";
 import { isResultsCheckerReference, verifyAndSettleResultsOrder } from "@/lib/results-checker";
+import { isTelegramReference, verifyAndSettleTelegramOrder } from "@/lib/telegram";
 
 /**
  * Paystack webhook (charge.success). Authenticated by the HMAC-SHA512
@@ -176,6 +177,23 @@ export async function POST(request: NextRequest) {
         actorLabel: "paystack-webhook",
         action: "ussd.paystack_settled",
         target: `ussd-order:${reference}`,
+        newValue: JSON.stringify({
+          reference,
+          settled: result.settled,
+          reason: result.reason,
+          orderId: result.orderId,
+        }),
+      });
+      return NextResponse.json({ received: true, settled: result.settled, orderId: result.orderId });
+    }
+
+    // Telegram Bot payment check
+    if (isTelegramReference(reference)) {
+      const result = await verifyAndSettleTelegramOrder(reference);
+      await recordAudit({
+        actorLabel: "paystack-webhook",
+        action: "telegram.paystack_settled",
+        target: `telegram-order:${reference}`,
         newValue: JSON.stringify({
           reference,
           settled: result.settled,

@@ -133,6 +133,7 @@ export const adminNav: NavItem[] = [
   { href: "/admin/reports", label: "Reports", icon: FileBarChart },
   { href: "/admin/api", label: "API", icon: BookOpen },
   { href: "/admin/ussd", label: "USSD", icon: Phone },
+  { href: "/admin/telegram", label: "Telegram", icon: Send },
   { href: "/admin/settings", label: "Settings", icon: Settings },
   { href: "/admin/audit-logs", label: "Audit Logs", icon: ScrollText },
 ];
